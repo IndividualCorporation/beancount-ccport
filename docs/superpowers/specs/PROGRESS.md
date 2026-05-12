@@ -3,7 +3,7 @@
 Tracks the autonomous porting loop. Each iteration reads this file, makes forward progress, and updates it. Stop conditions: all milestones `done`, or `iteration` ≥ 100.
 
 ```yaml
-iteration: 0
+iteration: 1
 last_update: 2026-05-12
 current_milestone: M1
 stop: false
@@ -15,9 +15,9 @@ stop_reason: ""
 Each milestone has three states: `not_started`, `planned` (a plan file exists), `in_progress` (subagent has started executing the plan), `done` (definition-of-done met).
 
 - [ ] **M1 — `_parser.so` drop-in**
-  - status: `not_started`
-  - plan: _none yet_
-  - notes:
+  - status: `planned`
+  - plan: `docs/superpowers/plans/2026-05-12-M1-parser-drop-in-plan.md`
+  - notes: 9 task groups (Bootstrap, De-risk spikes, Lexer, Layout, Builder trait, Grammar, PyO3 facade, Error recovery, Verification). Deferred items flagged in plan: parser microbenchmark, lex() output parity, hashsrc compat, UTF-8 accounts, streaming I/O.
 - [ ] **M2 — Booking in Rust**
   - status: `not_started`
   - plan: _none yet_
@@ -44,7 +44,7 @@ Each milestone has three states: `not_started`, `planned` (a plan file exists), 
 
 | # | Date | Subagent task | Result |
 |---|------|---------------|--------|
-| _none yet_ | | | |
+| 1 | 2026-05-12 | Plan M1 via writing-plans | Saved plan with 9 task groups; front-loaded the four roadmap risks (indent lexing, decimal precision, PyO3 round-trip, error recovery) as Group 2 spikes. |
 
 ## Loop rules
 
