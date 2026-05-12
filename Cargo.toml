@@ -14,7 +14,7 @@ logos = "0.14"
 lalrpop-util = { version = "0.20", features = ["lexer"] }
 rust_decimal = { version = "1.36", default-features = false, features = ["std", "serde-str"] }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
-pyo3 = { version = "0.22", features = ["abi3-py39", "extension-module"] }
+pyo3 = { version = "0.22", features = ["abi3-py39"] }
 thiserror = "1"
 
 [workspace.dependencies.lalrpop]

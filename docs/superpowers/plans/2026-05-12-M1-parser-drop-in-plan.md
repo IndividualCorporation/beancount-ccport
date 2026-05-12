@@ -334,7 +334,7 @@ Each task here is a small, throwaway proof that the chosen tech actually clears 
 
 This proves: we can call `grammar.Builder().posting(...)` from Rust and get a Python `Posting` `NamedTuple` back. This is the only non-trivial uncertainty in the PyO3 boundary because `Py_BuildValue` in the C code is replaced by `PyObject_CallMethod(builder, "posting", "OOOOOb", ...)`.
 
-- [ ] **Step 1: Add an optional pyo3 dep to `crates/beancount/Cargo.toml`**
+- [x] **Step 1: Add an optional pyo3 dep to `crates/beancount/Cargo.toml`**
 
 ```toml
 [features]
@@ -345,7 +345,12 @@ spikes = ["dep:pyo3"]
 pyo3 = { workspace = true, optional = true }
 ```
 
-- [ ] **Step 2: Write the spike**
+Implementation note (iter 3): also added `regex = "1"` as an optional dep under the
+`spikes` feature for Task 2.2, and moved the `extension-module` PyO3 feature out of
+the workspace dep (it lives on `beancount-py` only now) so PyO3 links against
+libpython for cargo-test runs.
+
+- [x] **Step 2: Write the spike**
 
 ```rust
 // crates/beancount/src/parser/spikes/builder_roundtrip.rs
@@ -380,7 +385,7 @@ pub fn run() -> PyResult<()> {
 }
 ```
 
-- [ ] **Step 3: Write the test that drives the spike**
+- [x] **Step 3: Write the test that drives the spike**
 
 ```rust
 // crates/beancount/tests/spike_builder_roundtrip.rs
@@ -394,12 +399,22 @@ fn pyo3_can_round_trip_through_grammar_builder() {
 }
 ```
 
-- [ ] **Step 4: Run the spike**
+- [x] **Step 4: Run the spike**
 
 Run: `cargo test --features spikes -p beancount spike_builder_roundtrip -- --nocapture`
 Expected: PASS. If PyO3 can't find `beancount.parser.grammar`, set `PYTHONPATH=../beancount` and `PYTHONHOME` to whatever `uv run python -c 'import sys; print(sys.prefix)'` reports from `../beancount/`.
 
-- [ ] **Step 5: If it fails**, the diagnostic is the spike's whole point — record the failure mode in `docs/superpowers/specs/PROGRESS.md` under M1 `notes:` and stop the plan. Do not proceed to Group 3.
+Iter-3 outcome: PASS. Required env:
+- `PYO3_PYTHON=/home/luckyuro/workspace/beancount-port/beancount/.venv/bin/python3`
+- `PYTHONPATH=/home/luckyuro/workspace/beancount-port/beancount:/home/luckyuro/workspace/beancount-port/beancount/.venv/lib/python3.14/site-packages`
+The upstream venv's editable install relies on a `_beancount_editable_loader.py`
+import hook that meson-rebuilds the C ext on import; pointing PYTHONPATH directly
+at the upstream source root (`.../beancount`) sidesteps that loader and uses the
+already-built `_parser*.so` that `make build` copied into `beancount/parser/`.
+
+- [x] **Step 5: If it fails**, the diagnostic is the spike's whole point — record the failure mode in `docs/superpowers/specs/PROGRESS.md` under M1 `notes:` and stop the plan. Do not proceed to Group 3.
+
+  N/A — Step 4 passed.
 
 - [ ] **Step 6: Commit**
 
@@ -416,7 +431,7 @@ git commit -m "M1: spike — PyO3 round-trip into grammar.Builder works"
 
 This proves: `rust_decimal` (capped at 28-29 significant digits) survives every number that appears in upstream's example ledger. If it doesn't, the roadmap says to fall back to `bigdecimal` — but only at M3, so we want to know now.
 
-- [ ] **Step 1: Write the spike**
+- [x] **Step 1: Write the spike**
 
 ```rust
 // crates/beancount/src/parser/spikes/decimal_corpus.rs
@@ -443,7 +458,7 @@ pub fn run(corpus: &Path) -> Result<usize, String> {
 
 Add `regex = "1"` to `crates/beancount/Cargo.toml` under the `spikes` feature's deps if needed (optional dep).
 
-- [ ] **Step 2: Write the driving test**
+- [x] **Step 2: Write the driving test**
 
 ```rust
 // crates/beancount/tests/spike_decimal_corpus.rs
@@ -460,10 +475,18 @@ fn rust_decimal_handles_full_example_corpus() {
 }
 ```
 
-- [ ] **Step 3: Run**
+- [x] **Step 3: Run**
 
 Run: `cargo test --features spikes -p beancount spike_decimal_corpus -- --nocapture`
 Expected: PASS, prints a count > 1000.
+
+Iter-3 outcome: PASS. Parsed **12,594** numeric literals from
+`../beancount/examples/example.beancount`; every literal round-trips through
+`rust_decimal::Decimal::from_str`. The 96-bit fixed mantissa is comfortably
+sufficient for the example corpus (no literal exceeds 28-29 sig digits).
+Note: test CWD is `crates/beancount`, so the corpus path is
+`../../../beancount/examples/example.beancount` (not `../../beancount/...` as the
+plan template showed).
 
 - [ ] **Step 4: Commit**
 
@@ -482,7 +505,7 @@ git commit -m "M1: spike — rust_decimal parses all numbers in example.beancoun
 
 This proves the integration shape: logos tokens implement `lalrpop_util::Token`-compatible `Iterator<Item = Result<(usize, TokenKind, usize), LexError>>`. Doing this on a toy grammar de-risks the integration before pouring 911 lines of grammar into the file.
 
-- [ ] **Step 1: Write the toy grammar**
+- [x] **Step 1: Write the toy grammar**
 
 ```rust
 // crates/beancount/src/parser/spikes/toy_grammar.lalrpop
@@ -509,7 +532,16 @@ Term: i64 = {
 };
 ```
 
-- [ ] **Step 2: Write the logos lexer + harness**
+- [x] **Step 2: Write the logos lexer + harness**
+
+Implementation note (iter 3): the plan-template harness passed
+`toks.into_iter().map(Ok::<_, LexError>)` into the parser, but lalrpop's
+`extern Token`-mode `parse(...)` signature takes
+`I: IntoIterator<Item = (Loc, Token, Loc)>` directly (the `Result` form is only
+for the internal-lexer mode), so we pass `toks.into_iter()` instead. Also
+called the generated parser as `crate::parser::toy_grammar::SumParser` (not
+`super::super::toy_grammar`) because `toy_grammar` is `include!`-mounted as a
+peer of `spikes` inside `parser::mod`.
 
 ```rust
 // crates/beancount/src/parser/spikes/toy.rs
@@ -545,7 +577,13 @@ pub fn parse(input: &str) -> Result<i64, String> {
 }
 ```
 
-- [ ] **Step 3: Wire build.rs to process spike grammars**
+- [x] **Step 3: Wire build.rs to process spike grammars**
+
+Implementation note: `lalrpop::Configuration::process_dir("src/parser")` emits
+the generated `.rs` files into `$OUT_DIR/src/parser/...` (the full relative path
+under the workspace root is preserved), so the `include!` in `parser/mod.rs`
+uses `"/src/parser/spikes/toy_grammar.rs"`, not `"/parser/spikes/toy_grammar.rs"`
+as the plan template showed.
 
 ```rust
 // crates/beancount/build.rs (replace contents)
@@ -559,7 +597,7 @@ fn main() {
 }
 ```
 
-- [ ] **Step 4: Write the test**
+- [x] **Step 4: Write the test**
 
 ```rust
 // crates/beancount/tests/spike_toy_grammar.rs
@@ -572,10 +610,14 @@ fn toy_grammar_evaluates_sum() {
 }
 ```
 
-- [ ] **Step 5: Run**
+- [x] **Step 5: Run**
 
 Run: `cargo test --features spikes -p beancount spike_toy_grammar`
 Expected: PASS.
+
+Iter-3 outcome: PASS — `1 + 2 + 3 = 6` and `42 = 42`. The
+logos → `Vec<(usize, Token, usize)>` → `SumParser::new().parse(iter)` shape
+works exactly as planned; no surprises in the integration.
 
 - [ ] **Step 6: Commit**
 

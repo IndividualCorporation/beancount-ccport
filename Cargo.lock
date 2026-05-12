@@ -51,6 +51,8 @@ dependencies = [
  "lalrpop",
  "lalrpop-util",
  "logos",
+ "pyo3",
+ "regex",
  "rust_decimal",
  "thiserror",
 ]

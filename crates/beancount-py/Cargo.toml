@@ -10,5 +10,5 @@ name = "_parser"           # produces _parser.abi3.so
 crate-type = ["cdylib"]
 
 [dependencies]
-pyo3 = { workspace = true }
+pyo3 = { workspace = true, features = ["extension-module"] }
 beancount = { path = "../beancount" }
