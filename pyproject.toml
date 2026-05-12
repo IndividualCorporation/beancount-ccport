@@ -1,0 +1,17 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "beancount-rs-parser"
+version = "0.0.1"
+description = "Rust drop-in for beancount._parser (M1)"
+requires-python = ">=3.9"
+license = { text = "GPL-2.0-only" }
+
+[tool.maturin]
+manifest-path = "crates/beancount-py/Cargo.toml"
+module-name = "_parser"
+features = ["pyo3/extension-module"]
+# We do NOT use `python-source` — the .so is dropped into the upstream tree
+# by a script in Task 9.1, not bundled into a Python package.

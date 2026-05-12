@@ -77,7 +77,7 @@ The plan is split into 9 ordered groups. Each group is a coherent chunk; later g
 **Files:**
 - Create: `rust-toolchain.toml`
 
-- [ ] **Step 1: Write the toolchain file**
+- [x] **Step 1: Write the toolchain file**
 
 ```toml
 # rust-toolchain.toml
@@ -87,12 +87,12 @@ components = ["rustfmt", "clippy"]
 profile = "minimal"
 ```
 
-- [ ] **Step 2: Verify it picks the stable channel**
+- [x] **Step 2: Verify it picks the stable channel**
 
 Run: `cd /home/luckyuro/workspace/beancount-port/beancount-rs && rustc --version`
-Expected: prints a stable version (no `-nightly`).
+Expected: prints a stable version (no `-nightly`). **Result: `rustc 1.95.0 (59807616e 2026-04-14)` — stable. Installed stable toolchain via `rustup toolchain install stable --profile minimal --component rustfmt,clippy`.**
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit** *(deferred to parent — autonomous loop does not commit between subagents)*
 
 ```bash
 git add rust-toolchain.toml
@@ -104,7 +104,7 @@ git commit -m "M1: pin stable Rust toolchain"
 **Files:**
 - Create: `Cargo.toml`
 
-- [ ] **Step 1: Write the workspace manifest**
+- [x] **Step 1: Write the workspace manifest**
 
 ```toml
 # Cargo.toml
@@ -130,7 +130,7 @@ thiserror = "1"
 version = "0.20"
 ```
 
-- [ ] **Step 2: Commit**
+- [x] **Step 2: Commit** *(deferred to parent — autonomous loop does not commit between subagents)*
 
 ```bash
 git add Cargo.toml
@@ -143,7 +143,7 @@ git commit -m "M1: add workspace Cargo.toml"
 - Create: `crates/beancount/Cargo.toml`
 - Create: `crates/beancount/src/lib.rs`
 
-- [ ] **Step 1: Write `crates/beancount/Cargo.toml`**
+- [x] **Step 1: Write `crates/beancount/Cargo.toml`**
 
 ```toml
 [package]
@@ -164,7 +164,7 @@ thiserror = { workspace = true }
 lalrpop = { workspace = true }
 ```
 
-- [ ] **Step 2: Write `crates/beancount/src/lib.rs`**
+- [x] **Step 2: Write `crates/beancount/src/lib.rs`**
 
 ```rust
 //! Beancount core library. Mirrors `beancount/__init__.py`.
@@ -175,7 +175,7 @@ lalrpop = { workspace = true }
 pub mod parser;
 ```
 
-- [ ] **Step 3: Write `crates/beancount/src/parser/mod.rs`**
+- [x] **Step 3: Write `crates/beancount/src/parser/mod.rs`**
 
 ```rust
 //! Parser subsystem. Mirrors `beancount/parser/`.
@@ -184,12 +184,12 @@ pub mod parser;
 // empty `mod.rs`.
 ```
 
-- [ ] **Step 4: Verify the crate compiles**
+- [x] **Step 4: Verify the crate compiles**
 
 Run: `cargo build -p beancount`
-Expected: clean build, no warnings.
+Expected: clean build, no warnings. **Result: built clean (`Finished dev profile [unoptimized + debuginfo] target(s) in 50.66s`), no warnings.**
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit** *(deferred to parent)*
 
 ```bash
 git add crates/beancount/Cargo.toml crates/beancount/src/lib.rs crates/beancount/src/parser/mod.rs
@@ -202,7 +202,7 @@ git commit -m "M1: scaffold crates/beancount with empty parser module"
 - Create: `crates/beancount-py/Cargo.toml`
 - Create: `crates/beancount-py/src/lib.rs`
 
-- [ ] **Step 1: Write `crates/beancount-py/Cargo.toml`**
+- [x] **Step 1: Write `crates/beancount-py/Cargo.toml`**
 
 ```toml
 [package]
@@ -221,7 +221,7 @@ pyo3 = { workspace = true }
 beancount = { path = "../beancount" }
 ```
 
-- [ ] **Step 2: Write `crates/beancount-py/src/lib.rs`**
+- [x] **Step 2: Write `crates/beancount-py/src/lib.rs`**
 
 ```rust
 //! PyO3 facade. Builds the `_parser` Python extension module that drops in
@@ -236,12 +236,12 @@ fn _parser(_py: Python<'_>, _m: &Bound<'_, PyModule>) -> PyResult<()> {
 }
 ```
 
-- [ ] **Step 3: Build the cdylib**
+- [x] **Step 3: Build the cdylib**
 
 Run: `cargo build -p beancount-py`
-Expected: clean build; an `_parser.so` (or `lib_parser.so`) appears under `target/debug/`.
+Expected: clean build; an `_parser.so` (or `lib_parser.so`) appears under `target/debug/`. **Result: built clean; `target/debug/lib_parser.so` produced (6.7 MB).**
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit** *(deferred to parent)*
 
 ```bash
 git add crates/beancount-py/Cargo.toml crates/beancount-py/src/lib.rs
@@ -253,7 +253,7 @@ git commit -m "M1: scaffold beancount-py cdylib with empty _parser module"
 **Files:**
 - Create: `pyproject.toml`
 
-- [ ] **Step 1: Write pyproject.toml**
+- [x] **Step 1: Write pyproject.toml**
 
 ```toml
 [build-system]
@@ -275,12 +275,12 @@ features = ["pyo3/extension-module"]
 # by a script in Task 9.1, not bundled into a Python package.
 ```
 
-- [ ] **Step 2: Verify maturin can build a wheel skeleton**
+- [x] **Step 2: Verify maturin can build a wheel skeleton**
 
 Run: `maturin build --release --interpreter python3` from repo root.
-Expected: a `target/wheels/beancount_rs_parser-0.0.1-*.whl` appears. (If `maturin` isn't installed, install with `pipx install maturin` or `uv tool install maturin`.)
+Expected: a `target/wheels/beancount_rs_parser-0.0.1-*.whl` appears. (If `maturin` isn't installed, install with `pipx install maturin` or `uv tool install maturin`.) **Result: installed `maturin 1.13.3` and `uv 0.11.13` via `pipx`; built `target/wheels/beancount_rs_parser-0.0.1-cp39-abi3-manylinux_2_34_x86_64.whl`.**
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit** *(deferred to parent)*
 
 ```bash
 git add pyproject.toml
@@ -292,7 +292,7 @@ git commit -m "M1: add maturin pyproject.toml for beancount-py"
 **Files:**
 - Create: `crates/beancount/build.rs`
 
-- [ ] **Step 1: Write build.rs**
+- [x] **Step 1: Write build.rs**
 
 ```rust
 fn main() {
@@ -305,12 +305,12 @@ fn main() {
 }
 ```
 
-- [ ] **Step 2: Verify build is still green**
+- [x] **Step 2: Verify build is still green**
 
 Run: `cargo build -p beancount`
-Expected: clean.
+Expected: clean. **Result: `cargo build -p beancount` and `cargo build -p beancount-py` both clean after build.rs added.**
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit** *(deferred to parent)*
 
 ```bash
 git add crates/beancount/build.rs

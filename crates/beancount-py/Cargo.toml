@@ -1,0 +1,14 @@
+[package]
+name = "beancount-py"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "_parser"           # produces _parser.abi3.so
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { workspace = true }
+beancount = { path = "../beancount" }
