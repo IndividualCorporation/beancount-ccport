@@ -1,0 +1,19 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Python (when working with maturin / PyO3 builds)
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+*.so
+*.pyd
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Harness / memory artifacts
+ruvector.db
