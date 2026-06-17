@@ -141,6 +141,12 @@ pub fn meta_to_py(py: Python<'_>, m: &Meta) -> PyResult<Py<PyAny>> {
                 globals.set_item("Decimal", decimal)?;
                 let datetime_mod = PyModule::import(py, "datetime")?;
                 globals.set_item("datetime", datetime_mod)?;
+                // pyo3 0.29's `eval` takes `&CStr`, so `s` is wrapped in a
+                // `CString`. The `Err` arm fires only if `s` contains an
+                // interior NUL byte — unreachable for a Python `repr()` of a
+                // meta value — and falls back to the same raw-string path as a
+                // non-eval-able expression, so behavior is identical to the
+                // pre-0.29 `&str` form.
                 match std::ffi::CString::new(s.as_str()) {
                     Ok(code) => match py.eval(code.as_c_str(), Some(&globals), None) {
                         Ok(obj) => obj.unbind(),

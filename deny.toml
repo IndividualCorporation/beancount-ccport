@@ -37,9 +37,5 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 
 [advisories]
 yanked = "warn"
-# RUSTSEC-2025-0020 (pyo3 0.22.x `PyString::from_object` may read past `&str`
-# end if input contains an interior NUL byte). All call sites we use receive
-# Beancount-generated strings (account names, currencies, numbers, paths) that
-# never contain NUL. Tracked for the M8→post-1.0 pyo3 0.24+ upgrade. Group 4
-# scope is workspace polish, not dep version bumps.
-ignore = ["RUSTSEC-2025-0020"]
+# RUSTSEC-2025-0020 (pyo3 0.22.x `PyString::from_object` NUL-byte read) was
+# resolved by the pyo3 0.29 upgrade; the ignore is no longer needed.

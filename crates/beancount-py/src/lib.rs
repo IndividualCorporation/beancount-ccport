@@ -1154,7 +1154,13 @@ fn check_parser_source_files(py: Python<'_>) -> PyResult<(String, Py<PyAny>)> {
     Ok((info.combined_md5_hex, dict.unbind().into()))
 }
 
+// Declare the GIL dependency explicitly. pyo3 0.29's default is
+// `gil_used = false` (the module claims free-thread safety); this drop-in
+// relies on the GIL for its Python-object interactions, so we opt in to
+// `true` — under a free-threaded interpreter Python will keep the GIL enabled
+// when this module is imported. No effect on standard GIL builds.
 #[pymodule]
+#[pyo3(gil_used = true)]
 fn _parser(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Parser>()?;
     // M1 Task 7.3 + M8 Group 5 Task 5.3: surface the upstream-C-source MD5
