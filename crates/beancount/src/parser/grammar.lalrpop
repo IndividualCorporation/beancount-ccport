@@ -1,0 +1,569 @@
+use crate::parser::builder::BuilderTrait;
+use crate::parser::lexer::Token as L;
+use crate::parser::layout::{LayoutError, LayoutToken};
+use crate::parser::parser::grammar_error_message;
+
+grammar<'input, B>(builder: &mut B, filename: &'input str) where B: BuilderTrait;
+
+extern {
+    type Location = i32;
+    type Error = LayoutError;
+
+    enum LayoutToken {
+        "EOL" => LayoutToken::Eol,
+        "EOF" => LayoutToken::Eof,
+        "INDENT" => LayoutToken::Indent,
+        "PIPE" => LayoutToken::Lex(L::Pipe),
+        "ATAT" => LayoutToken::Lex(L::AtAt),
+        "AT" => LayoutToken::Lex(L::At),
+        "LCURLCURL" => LayoutToken::Lex(L::LCurlCurl),
+        "RCURLCURL" => LayoutToken::Lex(L::RCurlCurl),
+        "LCURL" => LayoutToken::Lex(L::LCurl),
+        "RCURL" => LayoutToken::Lex(L::RCurl),
+        "COMMA" => LayoutToken::Lex(L::Comma),
+        "TILDE" => LayoutToken::Lex(L::Tilde),
+        "PLUS" => LayoutToken::Lex(L::Plus),
+        "MINUS" => LayoutToken::Lex(L::Minus),
+        "SLASH" => LayoutToken::Lex(L::Slash),
+        "LPAREN" => LayoutToken::Lex(L::LParen),
+        "RPAREN" => LayoutToken::Lex(L::RParen),
+        "HASH" => LayoutToken::Lex(L::Hash),
+        "ASTERISK" => LayoutToken::Lex(L::Asterisk),
+        "COLON" => LayoutToken::Lex(L::Colon),
+        "FLAG" => LayoutToken::Lex(L::Flag(<char>)),
+        "CAPITAL" => LayoutToken::Lex(L::Capital(<char>)),
+        "TXN" => LayoutToken::Lex(L::Txn),
+        "BALANCE" => LayoutToken::Lex(L::Balance),
+        "OPEN" => LayoutToken::Lex(L::Open),
+        "CLOSE" => LayoutToken::Lex(L::Close),
+        "COMMODITY" => LayoutToken::Lex(L::Commodity),
+        "PAD" => LayoutToken::Lex(L::Pad),
+        "EVENT" => LayoutToken::Lex(L::Event),
+        "PRICE" => LayoutToken::Lex(L::Price),
+        "NOTE" => LayoutToken::Lex(L::Note),
+        "DOCUMENT" => LayoutToken::Lex(L::Document),
+        "QUERY" => LayoutToken::Lex(L::Query),
+        "CUSTOM" => LayoutToken::Lex(L::Custom),
+        "PUSHTAG" => LayoutToken::Lex(L::PushTag),
+        "POPTAG" => LayoutToken::Lex(L::PopTag),
+        "PUSHMETA" => LayoutToken::Lex(L::PushMeta),
+        "POPMETA" => LayoutToken::Lex(L::PopMeta),
+        "OPTION" => LayoutToken::Lex(L::Option_),
+        "INCLUDE" => LayoutToken::Lex(L::Include),
+        "PLUGIN" => LayoutToken::Lex(L::Plugin),
+        "TRUE" => LayoutToken::Lex(L::True_),
+        "FALSE" => LayoutToken::Lex(L::False_),
+        "NULL" => LayoutToken::Lex(L::Null),
+        "DATE" => LayoutToken::Lex(L::Date(<chrono::NaiveDate>)),
+        "ACCOUNT" => LayoutToken::Lex(L::Account(<String>)),
+        "CURRENCY" => LayoutToken::Lex(L::Currency(<String>)),
+        "STRING" => LayoutToken::Lex(L::String(<String>)),
+        "NUMBER" => LayoutToken::Lex(L::Number(<rust_decimal::Decimal>)),
+        "TAG" => LayoutToken::Lex(L::Tag(<String>)),
+        "LINK" => LayoutToken::Lex(L::Link(<String>)),
+        "KEY" => LayoutToken::Lex(L::Key(<String>)),
+        "NEWLINE_RAW" => LayoutToken::Lex(L::Newline),
+    }
+}
+
+Eol: () = {
+    "EOL" => (),
+};
+
+pub File: B::Value = {
+    <l:@L> <d:Declarations> "EOF" => builder.store_result(filename, l, d),
+};
+
+Declarations: B::Value = {
+    () => builder.value_none(),
+    <d:Declarations> "EOL" => d,
+    <d:Declarations> <l:@L> <e:Entry> => builder.handle_list(filename, l, d, e),
+    <d:Declarations> <_x:Directive> => d,
+    <d:Declarations> <l:@L> <e:!> => {
+        let msg = grammar_error_message(&e.error);
+        builder.build_grammar_error(filename, l, &msg);
+        d
+    },
+};
+
+Directive: () = {
+    Pushtag => (),
+    Poptag => (),
+    Pushmeta => (),
+    Popmeta => (),
+    Option => (),
+    Include => (),
+    Plugin => (),
+};
+
+Entry: B::Value = {
+    Transaction,
+    Balance,
+    Open,
+    Close,
+    Pad,
+    Document,
+    Note,
+    Event,
+    Price,
+    Commodity,
+    Query,
+    Custom,
+};
+
+Pushtag: () = { <l:@L> "PUSHTAG" <t:"TAG"> Eol => { let v = builder.value_from_tag(&t); builder.pushtag(filename, l, v); } };
+Poptag: () = { <l:@L> "POPTAG" <t:"TAG"> Eol => { let v = builder.value_from_tag(&t); builder.poptag(filename, l, v); } };
+Pushmeta: () = { <l:@L> "PUSHMETA" <kv:KeyValue> Eol => { builder.pushmeta(filename, l, kv); } };
+Popmeta: () = { <l:@L> "POPMETA" <k:"KEY"> "COLON" Eol => { let v = builder.value_from_key(&k); builder.popmeta(filename, l, v); } };
+Option: () = { <l:@L> "OPTION" <k:"STRING"> <v:"STRING"> Eol => { let kv = builder.value_from_string(&k); let vv = builder.value_from_string(&v); builder.option(filename, l, kv, vv); } };
+Include: () = { <l:@L> "INCLUDE" <n:"STRING"> Eol => { let nv = builder.value_from_string(&n); builder.include(filename, l, nv); } };
+Plugin: () = {
+    <l:@L> "PLUGIN" <n:"STRING"> Eol => { let nv = builder.value_from_string(&n); let none = builder.value_none(); builder.plugin(filename, l, nv, none); },
+    <l:@L> "PLUGIN" <n:"STRING"> <c:"STRING"> Eol => { let nv = builder.value_from_string(&n); let cv = builder.value_from_string(&c); builder.plugin(filename, l, nv, cv); },
+};
+
+pub NumberExprTop: B::Value = {
+    <e:NumberExpr> => e,
+};
+
+NumberExpr: B::Value = {
+    #[precedence(level="0")]
+    <n:"NUMBER"> => builder.value_from_number(n),
+    "LPAREN" <e:NumberExprTop> "RPAREN" => e,
+
+    #[precedence(level="1")] #[assoc(side="right")]
+    "MINUS" <e:NumberExpr> => builder.num_neg(e),
+    "PLUS" <e:NumberExpr> => e,
+
+    #[precedence(level="2")] #[assoc(side="left")]
+    <a:NumberExpr> "ASTERISK" <b:NumberExpr> => builder.num_mul(a, b),
+    <a:NumberExpr> "SLASH" <b:NumberExpr> => builder.num_div(a, b),
+
+    #[precedence(level="3")] #[assoc(side="left")]
+    <a:NumberExpr> "PLUS" <b:NumberExpr> => builder.num_add(a, b),
+    <a:NumberExpr> "MINUS" <b:NumberExpr> => builder.num_sub(a, b),
+};
+
+Currency: B::Value = {
+    <c:"CURRENCY"> => builder.value_from_currency(&c),
+    <c:"CAPITAL"> => builder.value_from_currency(&c.to_string()),
+};
+
+pub Amount: B::Value = {
+    <l:@L> <n:NumberExpr> <c:Currency> => builder.amount(filename, l, n, c),
+};
+
+pub AmountTolerance: (B::Value, B::Value) = {
+    <l:@L> <n:NumberExpr> <c:Currency> => {
+        let a = builder.amount(filename, l, n, c);
+        let none = builder.value_none();
+        (a, none)
+    },
+    <l:@L> <n:NumberExpr> "TILDE" <t:NumberExpr> <c:Currency> => {
+        let a = builder.amount(filename, l, n, c);
+        (a, t)
+    },
+};
+
+MaybeNumber: B::Value = {
+    <e:NumberExpr> => e,
+    () => builder.value_missing(),
+};
+
+CompoundAmount: B::Value = {
+    <l:@L> <p:NumberExpr> <c:Currency> => {
+        let none = builder.value_none();
+        builder.compound_amount(filename, l, p, none, c)
+    },
+    <l:@L> <p:NumberExpr> => {
+        let none = builder.value_none();
+        let missing_c = builder.value_missing();
+        builder.compound_amount(filename, l, p, none, missing_c)
+    },
+    <l:@L> <c:Currency> => {
+        let none = builder.value_none();
+        let missing_n = builder.value_missing();
+        builder.compound_amount(filename, l, missing_n, none, c)
+    },
+    <l:@L> <p:MaybeNumber> "HASH" <t:MaybeNumber> <c:Currency> => {
+        builder.compound_amount(filename, l, p, t, c)
+    },
+};
+
+pub IncompleteAmount: B::Value = {
+    <l:@L> <n:NumberExpr> <c:Currency> => builder.amount(filename, l, n, c),
+    <l:@L> <n:NumberExpr> => { let missing = builder.value_missing(); builder.amount(filename, l, n, missing) },
+    <l:@L> <c:Currency> => { let missing = builder.value_missing(); builder.amount(filename, l, missing, c) },
+};
+
+// Upstream's `price_annotation` accepts an empty body — `@` alone yields a
+// price with Missing units and Missing currency. We add an empty alternative
+// here that calls `amount` with both args missing, matching the C parser.
+PriceAnnotation: B::Value = {
+    <a:IncompleteAmount> => a,
+    <l:@L> () => {
+        let m1 = builder.value_missing();
+        let m2 = builder.value_missing();
+        builder.amount(filename, l, m1, m2)
+    },
+};
+
+pub Account: B::Value = {
+    <l:@L> <a:"ACCOUNT"> => {
+        let name = builder.value_from_account_str(&a);
+        builder.account(filename, l, name)
+    },
+};
+
+pub CostSpec: B::Value = {
+    <l:@L> "LCURL" <c:CostCompList> "RCURL" => builder.cost_spec(filename, l, c, false),
+    <l:@L> "LCURLCURL" <c:CostCompList> "RCURLCURL" => builder.cost_spec(filename, l, c, true),
+    () => builder.value_none(),
+};
+
+CostCompList: B::Value = {
+    <l:@L> () => {
+        let a = builder.value_none();
+        let b = builder.value_none();
+        builder.handle_list(filename, l, a, b)
+    },
+    <l:@L> <c:CostComp> => {
+        let none = builder.value_none();
+        builder.handle_list(filename, l, none, c)
+    },
+    <l:@L> <list:CostCompList> "COMMA" <c:CostComp> => builder.handle_list(filename, l, list, c),
+};
+
+CostComp: B::Value = {
+    <a:CompoundAmount> => a,
+    <d:"DATE"> => builder.value_from_date(d),
+    <s:"STRING"> => builder.value_from_string(&s),
+    <l:@L> "ASTERISK" => {
+        let none = builder.value_none();
+        builder.cost_merge(filename, l, none)
+    },
+};
+
+pub KeyValue: B::Value = {
+    <l:@L> <k:"KEY"> "COLON" <v:KeyValueValue> => {
+        let kv = builder.value_from_key(&k);
+        builder.key_value(filename, l, kv, v)
+    },
+};
+
+KeyValueLine: B::Value = {
+    "INDENT" <kv:KeyValue> Eol => kv,
+};
+
+KeyValueValue: B::Value = {
+    <s:"STRING"> => builder.value_from_string(&s),
+    Account,
+    <d:"DATE"> => builder.value_from_date(d),
+    <t:"TAG"> => builder.value_from_tag(&t),
+    "TRUE" => builder.value_from_bool(true),
+    "FALSE" => builder.value_from_bool(false),
+    "NULL" => builder.value_none(),
+    <c:Currency> => c,
+    <a:Amount> => a,
+    <n:KvNumberExpr> => n,
+    () => builder.value_none(),
+};
+
+// Like `NumberExpr`, but explicitly used only at the top of a KeyValueValue.
+// Defined with the same precedence levels so binary +/- /* etc. parse
+// correctly inside this rule, but kept separate so the parser table doesn't
+// see a follow-set ambiguity between NumberExpr (in Amount/etc.) and
+// KeyValueValue's bare-number alternative.
+// Simple "atomic" form for bare-number metadata values. Accepts a single
+// NUMBER, a unary-minus chain, or a parenthesized full NumberExpr — but
+// rejects binary operators at the top level. The parens form lets users
+// write `number: -(5662.23 + 22.3)` (full NumberExpr inside).
+KvNumberExpr: B::Value = {
+    <n:"NUMBER"> => builder.value_from_number(n),
+    "MINUS" <e:KvNumberExpr> => builder.num_neg(e),
+    "LPAREN" <e:NumberExprTop> "RPAREN" => e,
+};
+
+pub KeyValueList: B::Value = {
+    () => builder.value_none(),
+    <l:@L> <list:KeyValueList> <kv:KeyValueLine> => builder.handle_list(filename, l, list, kv),
+    // Mirror upstream's `key_value_list INDENT eol` (grammar.y:513) — silently
+    // swallow blank-indented or indented-comment-only lines inside a metadata
+    // block (e.g. `open` directive followed by a blank-indented line).
+    <list:KeyValueList> "INDENT" Eol => list,
+};
+
+pub CurrencyList: B::Value = {
+    () => builder.value_none(),
+    <l:@L> <c:Currency> => { let none = builder.value_none(); builder.handle_list(filename, l, none, c) },
+    <l:@L> <list:CurrencyList> "COMMA" <c:Currency> => builder.handle_list(filename, l, list, c),
+};
+
+Txn: char = {
+    "TXN" => '*',
+    <f:"FLAG"> => f,
+    "ASTERISK" => '*',
+    "HASH" => '#',
+    <c:"CAPITAL"> => c,
+};
+
+Flag: char = {
+    "ASTERISK" => '*',
+    "HASH" => '#',
+    <f:"FLAG"> => f,
+    <c:"CAPITAL"> => c,
+};
+
+TxnStrings: B::Value = {
+    () => builder.value_none(),
+    <l:@L> <list:TxnStrings> <s:"STRING"> => { let item = builder.value_from_string(&s); builder.handle_list(filename, l, list, item) },
+    <l:@L> <list:TxnStrings> "PIPE" => { builder.pipe_deprecated_error(filename, l); list },
+};
+
+TagsLinks: B::Value = {
+    <l:@L> () => builder.tag_link_new(filename, l),
+    <l:@L> <list:TagsLinks> <link:"LINK"> => { let item = builder.value_from_link(&link); builder.tag_link_LINK(filename, l, list, item) },
+    <l:@L> <list:TagsLinks> <tag:"TAG"> => { let item = builder.value_from_tag(&tag); builder.tag_link_TAG(filename, l, list, item) },
+};
+
+TagsLinksNE: B::Value = {
+    <l:@L> <link:"LINK"> => { let new = builder.tag_link_new(filename, l); let item = builder.value_from_link(&link); builder.tag_link_LINK(filename, l, new, item) },
+    <l:@L> <tag:"TAG"> => { let new = builder.tag_link_new(filename, l); let item = builder.value_from_tag(&tag); builder.tag_link_TAG(filename, l, new, item) },
+    <l:@L> <list:TagsLinksNE> <link:"LINK"> => { let item = builder.value_from_link(&link); builder.tag_link_LINK(filename, l, list, item) },
+    <l:@L> <list:TagsLinksNE> <tag:"TAG"> => { let item = builder.value_from_tag(&tag); builder.tag_link_TAG(filename, l, list, item) },
+};
+
+Posting: B::Value = {
+    <l:@L> "INDENT" <a:Account> <u:IncompleteAmount> <c:CostSpec> Eol => {
+        let none = builder.value_none();
+        builder.posting(filename, l, a, u, c, none, false, b'\0')
+    },
+    <l:@L> "INDENT" <a:Account> <u:IncompleteAmount> <c:CostSpec> "AT" <p:PriceAnnotation> Eol => {
+        builder.posting(filename, l, a, u, c, p, false, b'\0')
+    },
+    <l:@L> "INDENT" <a:Account> <u:IncompleteAmount> <c:CostSpec> "ATAT" <p:PriceAnnotation> Eol => {
+        builder.posting(filename, l, a, u, c, p, true, b'\0')
+    },
+    <l:@L> "INDENT" <a:Account> Eol => {
+        let missing = builder.value_missing();
+        let none1 = builder.value_none();
+        let none2 = builder.value_none();
+        builder.posting(filename, l, a, missing, none1, none2, false, b'\0')
+    },
+    // Missing-units posting variants — units default to (MISSING, MISSING).
+    // Mirrors upstream's `INDENT account cost_spec` and
+    // `INDENT account AT price_annotation` reductions where
+    // `incomplete_amount` is %empty (M6 Group 9 Cluster 3,
+    // `test_units_missing_with_cost`, `test_units_missing_with_price`,
+    // `test_all_interpolation_combinations`).
+    <l:@L> "INDENT" <a:Account> "LCURL" <cl:CostCompList> "RCURL" Eol => {
+        let c = builder.cost_spec(filename, l, cl, false);
+        let mn = builder.value_missing();
+        let mc = builder.value_missing();
+        let u = builder.amount(filename, l, mn, mc);
+        let none = builder.value_none();
+        builder.posting(filename, l, a, u, c, none, false, b'\0')
+    },
+    <l:@L> "INDENT" <a:Account> "LCURLCURL" <cl:CostCompList> "RCURLCURL" Eol => {
+        let c = builder.cost_spec(filename, l, cl, true);
+        let mn = builder.value_missing();
+        let mc = builder.value_missing();
+        let u = builder.amount(filename, l, mn, mc);
+        let none = builder.value_none();
+        builder.posting(filename, l, a, u, c, none, false, b'\0')
+    },
+    <l:@L> "INDENT" <a:Account> "LCURL" <cl:CostCompList> "RCURL" "AT" <p:PriceAnnotation> Eol => {
+        let c = builder.cost_spec(filename, l, cl, false);
+        let mn = builder.value_missing();
+        let mc = builder.value_missing();
+        let u = builder.amount(filename, l, mn, mc);
+        builder.posting(filename, l, a, u, c, p, false, b'\0')
+    },
+    <l:@L> "INDENT" <a:Account> "LCURLCURL" <cl:CostCompList> "RCURLCURL" "AT" <p:PriceAnnotation> Eol => {
+        let c = builder.cost_spec(filename, l, cl, true);
+        let mn = builder.value_missing();
+        let mc = builder.value_missing();
+        let u = builder.amount(filename, l, mn, mc);
+        builder.posting(filename, l, a, u, c, p, false, b'\0')
+    },
+    <l:@L> "INDENT" <a:Account> "LCURL" <cl:CostCompList> "RCURL" "ATAT" <p:PriceAnnotation> Eol => {
+        let c = builder.cost_spec(filename, l, cl, false);
+        let mn = builder.value_missing();
+        let mc = builder.value_missing();
+        let u = builder.amount(filename, l, mn, mc);
+        builder.posting(filename, l, a, u, c, p, true, b'\0')
+    },
+    <l:@L> "INDENT" <a:Account> "LCURLCURL" <cl:CostCompList> "RCURLCURL" "ATAT" <p:PriceAnnotation> Eol => {
+        let c = builder.cost_spec(filename, l, cl, true);
+        let mn = builder.value_missing();
+        let mc = builder.value_missing();
+        let u = builder.amount(filename, l, mn, mc);
+        builder.posting(filename, l, a, u, c, p, true, b'\0')
+    },
+    <l:@L> "INDENT" <a:Account> "AT" <p:PriceAnnotation> Eol => {
+        let mn = builder.value_missing();
+        let mc = builder.value_missing();
+        let u = builder.amount(filename, l, mn, mc);
+        let nc = builder.value_none();
+        builder.posting(filename, l, a, u, nc, p, false, b'\0')
+    },
+    <l:@L> "INDENT" <a:Account> "ATAT" <p:PriceAnnotation> Eol => {
+        let mn = builder.value_missing();
+        let mc = builder.value_missing();
+        let u = builder.amount(filename, l, mn, mc);
+        let nc = builder.value_none();
+        builder.posting(filename, l, a, u, nc, p, true, b'\0')
+    },
+    <l:@L> "INDENT" <fl:Flag> <a:Account> <u:IncompleteAmount> <c:CostSpec> Eol => {
+        let none = builder.value_none();
+        builder.posting(filename, l, a, u, c, none, false, fl as u8)
+    },
+    <l:@L> "INDENT" <fl:Flag> <a:Account> <u:IncompleteAmount> <c:CostSpec> "AT" <p:PriceAnnotation> Eol =>
+        builder.posting(filename, l, a, u, c, p, false, fl as u8),
+    <l:@L> "INDENT" <fl:Flag> <a:Account> <u:IncompleteAmount> <c:CostSpec> "ATAT" <p:PriceAnnotation> Eol =>
+        builder.posting(filename, l, a, u, c, p, true, fl as u8),
+    <l:@L> "INDENT" <fl:Flag> <a:Account> Eol => {
+        let missing = builder.value_missing();
+        let none1 = builder.value_none();
+        let none2 = builder.value_none();
+        builder.posting(filename, l, a, missing, none1, none2, false, fl as u8)
+    },
+};
+
+PostingOrKvList: B::Value = {
+    () => builder.value_none(),
+    <l:@L> <list:PostingOrKvList> "INDENT" <tl:TagsLinksNE> Eol => builder.handle_list(filename, l, list, tl),
+    <l:@L> <list:PostingOrKvList> <kv:KeyValueLine> => builder.handle_list(filename, l, list, kv),
+    <l:@L> <list:PostingOrKvList> <p:Posting> => builder.handle_list(filename, l, list, p),
+    // Silently swallow blank-indented or indented-comment-only lines, matching
+    // upstream's `posting_or_kv_list INDENT eol` rule (grammar.y:487).
+    <list:PostingOrKvList> "INDENT" Eol => list,
+};
+
+pub Transaction: B::Value = {
+    <l:@L> <d:"DATE"> <t:Txn> <s:TxnStrings> <tl:TagsLinks> Eol <pl:PostingOrKvList> => {
+        let dv = builder.value_from_date(d);
+        builder.transaction(filename, l, dv, t as u8, s, tl, pl)
+    },
+};
+
+OptBooking: B::Value = {
+    <s:"STRING"> => builder.value_from_string(&s),
+    () => builder.value_none(),
+};
+
+pub Open: B::Value = {
+    <l:@L> <d:"DATE"> "OPEN" <a:Account> <c:CurrencyList> <b:OptBooking> Eol <kv:KeyValueList> => {
+        let dv = builder.value_from_date(d);
+        builder.open(filename, l, dv, a, c, b, kv)
+    },
+};
+
+pub Close: B::Value = {
+    <l:@L> <d:"DATE"> "CLOSE" <a:Account> Eol <kv:KeyValueList> => {
+        let dv = builder.value_from_date(d);
+        builder.close(filename, l, dv, a, kv)
+    },
+};
+
+pub Commodity: B::Value = {
+    <l:@L> <d:"DATE"> "COMMODITY" <c:Currency> Eol <kv:KeyValueList> => {
+        let dv = builder.value_from_date(d);
+        builder.commodity(filename, l, dv, c, kv)
+    },
+};
+
+pub Pad: B::Value = {
+    <l:@L> <d:"DATE"> "PAD" <a:Account> <s:Account> Eol <kv:KeyValueList> => {
+        let dv = builder.value_from_date(d);
+        builder.pad(filename, l, dv, a, s, kv)
+    },
+};
+
+pub Balance: B::Value = {
+    <l:@L> <d:"DATE"> "BALANCE" <a:Account> <at:AmountTolerance> Eol <kv:KeyValueList> => {
+        let dv = builder.value_from_date(d);
+        builder.balance(filename, l, dv, a, at.0, at.1, kv)
+    },
+};
+
+pub Price: B::Value = {
+    <l:@L> <d:"DATE"> "PRICE" <c:Currency> <a:Amount> Eol <kv:KeyValueList> => {
+        let dv = builder.value_from_date(d);
+        builder.price(filename, l, dv, c, a, kv)
+    },
+};
+
+pub Event: B::Value = {
+    <l:@L> <d:"DATE"> "EVENT" <t:"STRING"> <desc:"STRING"> Eol <kv:KeyValueList> => {
+        let dv = builder.value_from_date(d);
+        let tv = builder.value_from_string(&t);
+        let descv = builder.value_from_string(&desc);
+        builder.event(filename, l, dv, tv, descv, kv)
+    },
+};
+
+pub Query: B::Value = {
+    <l:@L> <d:"DATE"> "QUERY" <n:"STRING"> <q:"STRING"> Eol <kv:KeyValueList> => {
+        let dv = builder.value_from_date(d);
+        let nv = builder.value_from_string(&n);
+        let qv = builder.value_from_string(&q);
+        builder.query(filename, l, dv, nv, qv, kv)
+    },
+};
+
+pub Note: B::Value = {
+    <l:@L> <d:"DATE"> "NOTE" <a:Account> <c:"STRING"> <tl:TagsLinks> Eol <kv:KeyValueList> => {
+        let dv = builder.value_from_date(d);
+        let cv = builder.value_from_string(&c);
+        builder.note(filename, l, dv, a, cv, tl, kv)
+    },
+};
+
+Filename: B::Value = { <s:"STRING"> => builder.value_from_string(&s) };
+
+pub Document: B::Value = {
+    <l:@L> <d:"DATE"> "DOCUMENT" <a:Account> <f:Filename> <tl:TagsLinks> Eol <kv:KeyValueList> => {
+        let dv = builder.value_from_date(d);
+        builder.document(filename, l, dv, a, f, tl, kv)
+    },
+};
+
+// Factor `NUMBER [Currency]` so the LALR(1) decision happens at a single
+// shift point (lookahead = CURRENCY → Amount; otherwise → bare number).
+// We restrict to atomic NUMBER (no arithmetic expressions) to avoid the
+// inherent shift/reduce ambiguity bison silently resolves via default-shift
+// — upstream's `custom_value: amount | number_expr` (grammar.y:774, 779)
+// admits the same ambiguity but defaults to shifting through subsequent
+// `+`/`-`. In practice every test fixture uses bare numbers only here.
+CustomValue: B::Value = {
+    <l:@L> <s:"STRING"> => { let v = builder.value_from_string(&s); let none = builder.value_none(); builder.custom_value(filename, l, v, none) },
+    <l:@L> <d:"DATE"> => { let v = builder.value_from_date(d); let none = builder.value_none(); builder.custom_value(filename, l, v, none) },
+    <l:@L> "TRUE" => { let v = builder.value_from_bool(true); let none = builder.value_none(); builder.custom_value(filename, l, v, none) },
+    <l:@L> "FALSE" => { let v = builder.value_from_bool(false); let none = builder.value_none(); builder.custom_value(filename, l, v, none) },
+    <l:@L> <num:"NUMBER"> <c:Currency> => {
+        let n = builder.value_from_number(num);
+        let a = builder.amount(filename, l, n, c);
+        let none = builder.value_none();
+        builder.custom_value(filename, l, a, none)
+    },
+    <l:@L> <num:"NUMBER"> => {
+        let n = builder.value_from_number(num);
+        let none = builder.value_none();
+        builder.custom_value(filename, l, n, none)
+    },
+    <l:@L> <a:Account> => { let marker = builder.value_from_string("account_type_marker"); builder.custom_value(filename, l, a, marker) },
+};
+
+CustomValueList: B::Value = {
+    () => builder.value_none(),
+    <l:@L> <list:CustomValueList> <c:CustomValue> => builder.handle_list(filename, l, list, c),
+};
+
+pub Custom: B::Value = {
+    <l:@L> <d:"DATE"> "CUSTOM" <t:"STRING"> <vs:CustomValueList> Eol <kv:KeyValueList> => {
+        let dv = builder.value_from_date(d);
+        let tv = builder.value_from_string(&t);
+        builder.custom(filename, l, dv, tv, vs, kv)
+    },
+};

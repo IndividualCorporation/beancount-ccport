@@ -84,13 +84,295 @@ A generated example ledger lives at `../beancount/examples/example.beancount` an
 
 ## Rust project conventions
 
-The Rust crate has not been bootstrapped yet (no `Cargo.toml`, no `src/`). The roadmap design is at `docs/superpowers/specs/2026-05-12-rust-port-roadmap-design.md` and locks in the following:
+The Rust workspace is at the repo root. Three crates:
 
-- **Mirror upstream.** The Rust tree must structurally match `../beancount/beancount/`. Top-level subdirs are `core/`, `parser/`, `ops/`, `plugins/`, `scripts/`, `utils/`, plus `loader.rs`, `api.rs`, `lib.rs`. One Python file = one Rust file. Don't invent new top-level groupings (no `beancount-book`, no `cli/` instead of `scripts/`).
-- **Workspace.** Three crates: `crates/beancount/` (main library, mirrors upstream package), `crates/beancount-py/` (PyO3 `cdylib` facade — the only port-specific addition), `crates/beancount-bin/` (Phase 2 CLI binaries).
+- `crates/beancount/` — main library (mirrors upstream `beancount/beancount/`).
+- `crates/beancount-py/` — PyO3 facade (`cdylib`, produces `_parser.abi3.so`).
+- `crates/beancount-bin/` — CLI binaries: `bean-check`, `bean-format`,
+  `bean-doctor`, `bean-example`.
+
+Locked-in design (from `docs/superpowers/specs/2026-05-12-rust-port-roadmap-design.md`):
+
+- **Mirror upstream.** The Rust tree structurally matches `../beancount/beancount/`. Top-level subdirs are `core/`, `parser/`, `ops/`, `plugins/`, `scripts/`, `utils/`, plus `loader.rs`, `api.rs`, `lib.rs`. One Python file = one Rust file.
 - **Parser:** `lalrpop` for the grammar (port of `grammar.y`), `logos` for the lexer (port of `lexer.l`). Indent-significant tokens handled by a post-lexer state machine.
-- **Decimal:** `rust_decimal`. Fallback to `bigdecimal` only if a real ledger exposes precision loss.
-- **PyO3:** `pyo3` 0.22+, `abi3-py39`, built with `maturin`. The output `.so` is dropped into `../beancount/beancount/parser/_parser*.so` for differential testing during Phase 1.
-- **Phase order:** Phase 1 = PyO3 drop-in for `_parser.so` (M1), then booking (M2), then core value types (M3). Phase 2 = pure-Rust `loader` (M4), `plugins` (M5), remaining `core` (M6), `scripts`/CLIs (M7), release (M8). Each milestone's definition-of-done is `pytest beancount` green in `../beancount` with the Rust extension swapped in.
+- **Decimal:** `rust_decimal` with a boundary-`round_dp(25)` quantize at the `@@`-residual emit site (M8 Group 3 Decision A) to retire the 28th-guard-digit divergence vs Python `Decimal`.
+- **PyO3:** `pyo3` 0.22+, `abi3-py39`, built with `maturin`. The output `.so` is dropped into `../beancount/beancount/parser/_parser*.so` via `scripts/install_into_upstream.sh`.
+- **Phase order:** Phase 1 = PyO3 drop-in for `_parser.so` (M1) → booking (M2) → core value types (M3). Phase 2 = pure-Rust `loader` (M4) → `plugins` (M5) → remaining `core` (M6) → `scripts`/CLIs (M7) → release (M8).
 
-Update this section with the actual build/test/lint commands once `Cargo.toml` lands.
+### Common commands (M8-complete)
+
+```sh
+# Build everything
+cargo build --workspace --release
+
+# Run all tests (591 lib + 27 bin)
+cargo test -p beancount
+cargo test -p beancount-bin
+
+# Lint
+cargo clippy --workspace --all-targets -- -D warnings
+
+# Docs
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+
+# Install CLI binaries
+cargo install --locked --path crates/beancount-bin
+
+# Install the Rust .so + bootstrap into upstream and re-run upstream pytest
+./scripts/install_into_upstream.sh
+cd ../beancount && uv run pytest beancount/   # expected: 1096 passed / 0 failed
+
+# Release audits
+./scripts/release/audit_workspace.sh          # clippy + doc + machete + deny + test
+./scripts/release/publish_dryrun.sh           # cargo publish --dry-run (see KNOWN_LIMITATIONS §8–10)
+./scripts/release/install_cli_smoke.sh        # cargo install + smoke each binary
+```
+
+### Status
+
+M1–M8 complete. Pinned upstream version: v3.2.2. Crate version: 0.1.0.
+Rust parser is 8.0× faster than upstream's C parser on
+`examples/example.beancount`. See `CHANGELOG.md` for milestone summaries and
+`docs/superpowers/specs/KNOWN_LIMITATIONS.md` for the divergence catalogue.
+
+### Build & test (M1)
+
+```sh
+# Lint / format
+cargo fmt --all
+cargo clippy --workspace -- -D warnings
+
+# Rust unit & integration tests
+cargo test --workspace
+
+# Build the Rust _parser.so and drop into upstream
+./scripts/install_into_upstream.sh
+
+# Run upstream tests against the Rust extension (MESONPY_EDITABLE_SKIP keeps
+# the meson editable loader from rebuilding the C parser on import; PYTHONPATH
+# routes Python to the upstream source tree where the Rust `.so` was just
+# installed).
+MESONPY_EDITABLE_SKIP=$PWD/../beancount/build/cp314 \
+  PYTHONPATH=../beancount \
+  ../beancount/.venv/bin/python3 -m pytest ../beancount/beancount/
+```
+
+### Build & test (M2)
+
+M2 ships a Rust booking pipeline that monkey-patches `beancount.parser.booking.book`
+when the bootstrap shim is installed. `scripts/install_into_upstream.sh` drops
+both the `_parser.abi3.so` and `_parser_bootstrap.py` into the upstream venv
+and appends the bootstrap import to `beancount/parser/__init__.py`.
+
+```sh
+# Build, install Rust _parser.so + bootstrap shim into upstream
+./scripts/install_into_upstream.sh
+
+# Booking-only pytest subset
+cd ../beancount && uv run pytest beancount/parser/booking_test.py \
+  beancount/parser/booking_full_test.py beancount/parser/booking_method_test.py
+
+# Full upstream suite with Rust booker active
+cd ../beancount && uv run pytest beancount/
+
+# Cargo unit + integration tests for both crates
+cargo test -p beancount
+cargo test -p beancount-py
+```
+
+### Build & test (M3)
+
+M3 adds the pure-Rust `core/*` value types under `crates/beancount/src/core/`:
+`account`, `account_types`, `flags`, `distribution`, `display_context`, `data`
+(the 12 directive structs + `Posting`/`Meta` + sorting/filter helpers),
+`getters`, `prices`, `compare` (`hash_entry` MD5 byte-parity port), plus
+fleshed-out `number`/`amount`/`position`/`inventory`. These are grown in
+parallel with M2's booker carriers — the booking hot path is **not** rewired to
+them until M4 (see the M3 plan's deferred items).
+
+`parser/core_convert.rs` is the PyO3 boundary for the new types (parallel to
+`booking_convert.rs`): `py_to_*` / `*_to_py` round-trip adapters for every
+directive, `Meta`, `AccountTypes`, `PriceMap`, and a `DisplayContext` snapshot.
+It is exercised by `_test_*` pyfunctions exposed from `crates/beancount-py`.
+
+The M3 spike module (`parser/core_spikes.rs`, the `spikes` Cargo feature, and
+`tests/spike_*.rs`) was deleted in Group 9 — `cargo test -p beancount` with no
+extra features is the canonical command.
+
+```sh
+# Rust unit tests (M3 brings the count to ~307 green)
+cargo test -p beancount
+
+# PyO3 round-trip differential — one test per converter pair
+cd ../beancount && uv run pytest \
+  ../beancount-rs/crates/beancount-py/tests/test_core_convert.py -v
+
+# compare::hash_entry MD5 byte-parity vs upstream `compare.hash_entry`
+cd ../beancount && uv run pytest \
+  ../beancount-rs/crates/beancount-py/tests/test_hash_entry_parity.py -v
+```
+
+Note: `MetaValue` has a dedicated `Int` variant so `lineno` (a genuine Python
+`int`) round-trips and `str()`-coerces correctly for `hash_entry`. `Meta` was
+originally backed by an unordered `HashMap`, deferring the insertion-order
+parity case to M4; M4 swaps `Meta` to `indexmap::IndexMap` so byte-parity now
+holds for entries with arbitrarily many meta keys.
+
+### Build & test (M4)
+
+M4 adds the pure-Rust loader (`crates/beancount/src/loader.rs`) plus the eight
+`ops/*` modules (`balance`, `basicops`, `compress`, `documents`, `find_prices`,
+`lifetimes`, `pad`, `validation`) and a loader-relevant `parser/options.rs`.
+The PyO3 seam is `_p._load`: `_parser_bootstrap.py::install_rust_loader()`
+saves the original `beancount.loader._load` and monkey-patches it to call into
+Rust. `scripts/install_into_upstream.sh` wires the hook from
+`beancount/__init__.py` (runs after `from .api import *`, so `loader._load`
+exists when the patch lands).
+
+The Rust `_load` drives parse → sort → book → `run_transformations` (built-in
+pad/balance/documents registry + a PyObject callback for still-Python user
+plugins) → `validation::validate`. M5 ports user plugins; until then they run
+via the Python callback bridge.
+
+`core::data::Meta` is `indexmap::IndexMap<String, MetaValue>` — insertion order
+matches upstream `dict`, so `compare::hash_entry` and `str(meta)` are
+byte-identical for entries with any number of meta keys.
+
+The M4 spike modules (`crates/beancount/src/loader_spikes.rs` and the four
+`tests/test_*_spike.py` pytests) were deleted in Group 8; the `spikes` Cargo
+feature was dropped from both crates.
+
+```sh
+# Build + install the Rust _parser.so + bootstrap shim into upstream
+./scripts/install_into_upstream.sh
+
+# Rust unit tests (~377 green at M4 close)
+cargo test -p beancount
+
+# Loader round-trip pytest (Rust `_load` vs saved upstream `_load`)
+cd ../beancount && uv run pytest \
+  ../beancount-rs/crates/beancount-py/tests/test_loader_load.py \
+  ../beancount-rs/crates/beancount-py/tests/test_loader_diff.py -v
+
+# Full upstream suite with Rust loader active — should match M3 baseline
+cd ../beancount && uv run pytest beancount/
+```
+
+### Build & test (M5)
+
+M5 ports the 16 leaf user plugins plus the two meta-plugins (`auto`,
+`pedantic`) into pure-Rust modules under `crates/beancount/src/plugins/`:
+`nounused`, `noduplicates`, `coherent_cost`, `unique_prices`, `onecommodity`,
+`leafonly`, `auto_accounts`, `implicit_prices`, `check_closing`,
+`check_drained`, `close_tree`, `check_commodity`, `commodity_attr`,
+`currency_accounts`, `check_average_cost`, `sellgains`, plus
+`auto::expand()` / `pedantic::expand()`. `loader::run_transformations`
+dispatches `beancount.plugins.<name>` to the native arm when known and routes
+unknown plugin names through the still-Python `user_plugin_fn` bridge.
+
+Per-plugin disable for the differential pytest is exposed via
+`_set_plugin_registry_disabled(name, disabled)` — promoted from a spike to a
+permanent debug API (`crates/beancount/src/loader.rs::_spike_disable`,
+PyO3-exported from `crates/beancount-py/src/lib.rs`). It's a test-only surface
+but ships unconditionally.
+
+```sh
+# Build + install (same script as M1–M4)
+./scripts/install_into_upstream.sh
+
+# Cargo (438 lib + ~9 integration green at M5 close)
+cargo test -p beancount
+
+# Differential plugin pytest (16 plugins × 1 fixture each, native vs bridge)
+cd ../beancount && uv run pytest \
+  ../beancount-rs/crates/beancount-py/tests/test_plugins_diff.py -v
+
+# Full upstream suite — should stay at M4 baseline 1076 passed / 20 failed
+cd ../beancount && uv run pytest beancount/
+
+# Smoke
+cd ../beancount && uv run bean-check examples/example.beancount
+```
+
+Note: `cargo test --workspace` fails at link time because feature unification
+of `pyo3`+`extension-module` (pulled in by `beancount-py`) strips libpython
+from the `beancount` lib-test binary. The canonical command is
+`cargo test -p beancount` (M2 onward).
+
+### Build & test (M6)
+
+M6 ports the remaining `core/*` subsystems — `realization` (tree builder +
+serializer + `iterate_with_balance` + `compute_balance`), full
+`interpolate`/`convert` (cost-spec interpolation + currency conversion now
+hot-pathed natively), `printer` (byte-parity entry serializer), `summarize`,
+and the live `DisplayContext` accumulator. The Group 2 spike modules
+(`core/realization_spike.rs`, the `spikes` Cargo feature, the
+`crates/beancount-py/tests/spike_*.py` and `crates/beancount/tests/spike_*.rs`
+files) were retired in Group 12 — the canonical build has no `spikes` feature.
+
+```sh
+# Build + install (same script throughout the port)
+./scripts/install_into_upstream.sh
+
+# Cargo (546 lib + 8 integration green at M6 close, 0 regressions vs M5)
+cargo test -p beancount
+
+# Realization / printer byte-parity differentials
+cd ../beancount && uv run pytest \
+  ../beancount-rs/crates/beancount-py/tests/test_realization_diff.py \
+  ../beancount-rs/crates/beancount-py/tests/test_printer_diff.py -v
+
+# Full upstream suite — 1092 passed / 4 failed at M6 close (was 1076/20 at M5)
+cd ../beancount && uv run pytest beancount/
+
+# Smoke
+cd ../beancount && uv run bean-check examples/example.beancount   # exit 0
+```
+
+Remaining 4 pytest failures are deferred to later milestones:
+`TestReferenceCounting::test_parser_lex` / `test_parser_parse` (PyO3 refcount
+audit — M7), `TestRealOther::test_get_postings` (upstream test asserts on
+non-deterministic dict insertion order — M7/M8 review), and
+`test_very_small_number` (28th-digit `rust_decimal` quantize divergence — M8).
+
+### Build & test (M7)
+
+M7 ships the four upstream CLI binaries as Rust crates under
+`crates/beancount-bin/src/bin/`: `bean-check`, `bean-format`, `bean-doctor`,
+`bean-example`. `bean-check` and `bean-doctor` shell out to a small inline
+Python driver via the upstream venv interpreter (selected via
+`BEANCOUNT_RS_PY` or the first `python3` on `PATH`); `bean-format` and
+`bean-example` are pure-Rust. The M7 spike modules
+(`scripts/{format,example}_spike.rs`, `crates/beancount-py/tests/spike_doctor_lex_format.py`,
+`crates/beancount-bin/tests/spike_diff_harness.rs`) were deleted in Group 9.
+The `spikes` Cargo feature is retained because the M1 `parser/spikes/`
+modules still gate on it.
+
+```sh
+# Build all four binaries
+cargo build --workspace --release
+ls target/release/bean-{check,format,doctor,example}
+
+# Run one of them — point BEANCOUNT_RS_PY at the upstream venv for the
+# check/doctor binaries (format/example are pure-Rust and don't need it)
+BEANCOUNT_RS_PY=../beancount/.venv/bin/python \
+  ./target/release/bean-check   ../beancount/examples/example.beancount
+./target/release/bean-format    ../beancount/examples/example.beancount | head -30
+BEANCOUNT_RS_PY=../beancount/.venv/bin/python \
+  ./target/release/bean-doctor lex ../beancount/examples/example.beancount | head -5
+./target/release/bean-example --seed 1 | head -50
+
+# Cargo (586 lib + 27 bin green at M7 close)
+cargo test -p beancount --lib
+cargo test -p beancount-bin
+
+# Upstream full pytest baseline — 1095 passed / 1 failed / 21 skipped / 2 xfailed
+bash scripts/install_into_upstream.sh
+cd ../beancount && ./.venv/bin/python -m pytest beancount/
+```
+
+The single remaining pytest failure is `test_very_small_number` (28th-digit
+`rust_decimal` quantize divergence, deferred to M8). `test_get_postings` was
+retired in M7 by recognising the Rust-grammar `"account_type_marker"` dtype
+sentinel inside `parser/core_convert::py_to_custom_value` so the
+`CustomValue::Account` variant is preserved across PyO3 round-trip.

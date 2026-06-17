@@ -1,0 +1,45 @@
+[package]
+name = "beancount-bin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Command-line tools for Rust-port Beancount: bean-check, bean-format, bean-doctor, bean-example"
+documentation.workspace = true
+homepage.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+include = ["src/**/*", "tests/**/*", "README.md", "../../COPYING"]
+
+[[bin]]
+name = "bean-check"
+path = "src/bin/bean-check.rs"
+
+[[bin]]
+name = "bean-format"
+path = "src/bin/bean-format.rs"
+
+[[bin]]
+name = "bean-doctor"
+path = "src/bin/bean-doctor.rs"
+
+[[bin]]
+name = "bean-example"
+path = "src/bin/bean-example.rs"
+
+[dependencies]
+beancount = { path = "../beancount", version = "0.1.0" }
+clap = { workspace = true }
+chrono = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+assert_cmd = { workspace = true }
+predicates = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

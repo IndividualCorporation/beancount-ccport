@@ -1,17 +1,39 @@
+use md5::{Digest, Md5};
+use std::io::Read;
+
+// Mirror upstream `beancount/parser/hashsrc.py::PARSER_SOURCE_FILES`. The
+// combined MD5 of these files (in this order) is exposed at compile time as
+// `BEANCOUNT_RS_SOURCE_HASH`, consumed by `parser::hashsrc::SOURCE_HASH`. The
+// hash matches what upstream's runtime `hashsrc.hash_parser_source_files`
+// recomputes, suppressing the "parser is out-of-date" `UserWarning`.
+const PARSER_SOURCE_FILES: &[&str] = &[
+    "lexer.l",
+    "grammar.y",
+    "decimal.h",
+    "decimal.c",
+    "macros.h",
+    "parser.h",
+    "parser.c",
+    "tokens.h",
+];
+
 fn main() {
-    // Re-runs on grammar changes. The actual grammar file lands in Task 6.1;
-    // until then this is a no-op that compiles cleanly.
     println!("cargo:rerun-if-changed=src/parser/grammar.lalrpop");
-    println!("cargo:rerun-if-changed=src/parser/spikes/toy_grammar.lalrpop");
-
-    let has_grammar = std::path::Path::new("src/parser/grammar.lalrpop").exists();
-    let has_spike_grammar = std::path::Path::new("src/parser/spikes/toy_grammar.lalrpop").exists();
-
-    if has_grammar || has_spike_grammar {
-        // process_dir walks the parser tree and emits one .rs per .lalrpop
-        // file into OUT_DIR, preserving the relative path.
+    if std::path::Path::new("src/parser/grammar.lalrpop").exists() {
         lalrpop::Configuration::new()
             .process_dir("src/parser")
             .expect("lalrpop generation failed");
     }
+
+    let mut h = Md5::new();
+    for name in PARSER_SOURCE_FILES {
+        let path = format!("../../../beancount/beancount/parser/{}", name);
+        let mut f = std::fs::File::open(&path).unwrap_or_else(|_| panic!("{}", &path));
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf).unwrap();
+        h.update(&buf);
+        println!("cargo:rerun-if-changed={}", path);
+    }
+    let digest = h.finalize();
+    println!("cargo:rustc-env=BEANCOUNT_RS_SOURCE_HASH={:x}", digest);
 }

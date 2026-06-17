@@ -1,0 +1,18 @@
+option "booking_method" "STRICT_WITH_SIZE"
+
+2024-01-01 open Assets:Investments:HOOL HOOL "STRICT_WITH_SIZE"
+2024-01-01 open Assets:Cash USD
+2024-01-01 open Income:Gains USD
+
+2024-01-02 * "Buy lot A"
+  Assets:Investments:HOOL  5 HOOL {100 USD}
+  Assets:Cash  -500 USD
+
+2024-01-03 * "Buy lot B (same size as A)"
+  Assets:Investments:HOOL  5 HOOL {110 USD}
+  Assets:Cash  -550 USD
+
+2024-01-10 * "Sell 5 HOOL — STRICT_WITH_SIZE should pick the oldest (lot A)"
+  Assets:Investments:HOOL  -5 HOOL {}
+  Assets:Cash  500 USD
+  Income:Gains  0 USD

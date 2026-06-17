@@ -4,9 +4,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-
-[features]
-spikes = ["dep:pyo3", "dep:regex"]
+authors.workspace = true
+description = "Rust port of Beancount v3.2.2 — double-entry plain-text accounting library"
+documentation.workspace = true
+homepage.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+include = ["src/**/*", "build.rs", "README.md", "../../COPYING"]
 
 [dependencies]
 logos = { workspace = true }
@@ -14,8 +20,39 @@ lalrpop-util = { workspace = true }
 rust_decimal = { workspace = true }
 chrono = { workspace = true }
 thiserror = { workspace = true }
-pyo3 = { workspace = true, optional = true }
-regex = { version = "1", optional = true }
+pyo3 = { workspace = true }
+md-5 = { workspace = true }
+regex = { workspace = true }
+once_cell = { workspace = true }
+glob = { workspace = true }
+indexmap = { workspace = true }
+serde_json = { workspace = true }
+unicode-normalization = { workspace = true, optional = true }
+walkdir = { version = "2", optional = true }
+rand = { workspace = true }
+rand_chacha = { workspace = true }
+tempfile = { workspace = true }
 
 [build-dependencies]
 lalrpop = { workspace = true }
+md-5 = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+criterion = { workspace = true }
+
+[[bench]]
+name = "parser_bench"
+harness = false
+
+[features]
+default = ["walk"]
+walk = ["dep:unicode-normalization", "dep:walkdir"]
+
+[lints]
+workspace = true
+
+# cargo-machete cannot tell that `md-5` (Cargo name) is the same crate as
+# `md5` (Rust import name) — we use it via `use md5::{Digest, Md5}`.
+[package.metadata.cargo-machete]
+ignored = ["md-5"]

@@ -4,6 +4,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+authors.workspace = true
+description = "PyO3 facade — Rust beancount parser as a CPython extension (drop-in replacement for upstream's _parser.so)"
+documentation.workspace = true
+homepage.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+include = ["src/**/*", "build.rs", "_parser_bootstrap.py", "README.md", "../../COPYING"]
 
 [lib]
 name = "_parser"           # produces _parser.abi3.so
@@ -11,4 +20,9 @@ crate-type = ["cdylib"]
 
 [dependencies]
 pyo3 = { workspace = true, features = ["extension-module"] }
-beancount = { path = "../beancount" }
+beancount = { path = "../beancount", version = "0.1.0" }
+chrono = { workspace = true }
+lalrpop-util = { workspace = true }
+
+[lints]
+workspace = true

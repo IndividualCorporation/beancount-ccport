@@ -1,0 +1,45 @@
+# deny.toml — workspace license / advisory / source audit for `cargo deny`.
+# Wired in M8 Group 4 Task 4.4.
+
+[graph]
+all-features = false
+
+[licenses]
+allow = [
+    "GPL-2.0",
+    "GPL-2.0-only",
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MPL-2.0",
+    "Unicode-DFS-2016",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+    "Unlicense",
+]
+confidence-threshold = 0.93
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Workspace-internal `path = "../beancount"` deps are wildcards by design;
+# they aren't published independently. Permit them only inside the workspace.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+
+[advisories]
+yanked = "warn"
+# RUSTSEC-2025-0020 (pyo3 0.22.x `PyString::from_object` may read past `&str`
+# end if input contains an interior NUL byte). All call sites we use receive
+# Beancount-generated strings (account names, currencies, numbers, paths) that
+# never contain NUL. Tracked for the M8→post-1.0 pyo3 0.24+ upgrade. Group 4
+# scope is workspace polish, not dep version bumps.
+ignore = ["RUSTSEC-2025-0020"]

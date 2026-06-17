@@ -17,3 +17,5 @@ __pycache__/
 
 # Harness / memory artifacts
 ruvector.db
+.claude/worktrees/
+.claude/*.lock

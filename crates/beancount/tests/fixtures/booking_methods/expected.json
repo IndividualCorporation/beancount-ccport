@@ -1,0 +1,17 @@
+[
+  {
+    "file": "strict_with_size.beancount",
+    "errors": [],
+    "entries_text": "2024-01-01 open Assets:Investments:HOOL                         HOOL \"STRICT_WITH_SIZE\"\n\n2024-01-01 open Assets:Cash                                     USD\n\n2024-01-01 open Income:Gains                                    USD\n\n2024-01-02 * \"Buy lot A\"\n  Assets:Investments:HOOL     5 HOOL {100 USD, 2024-01-02}\n  Assets:Cash              -500 USD\n\n2024-01-03 * \"Buy lot B (same size as A)\"\n  Assets:Investments:HOOL     5 HOOL {110 USD, 2024-01-03}\n  Assets:Cash              -550 USD\n\n2024-01-10 * \"Sell 5 HOOL — STRICT_WITH_SIZE should pick the oldest (lot A)\"\n  Assets:Investments:HOOL   -5 HOOL {100 USD, 2024-01-02}\n  Assets:Cash              500 USD\n  Income:Gains               0 USD\n\n"
+  },
+  {
+    "file": "average_not_supported.beancount",
+    "errors": [
+      {
+        "type": "AmbiguousMatchError",
+        "message": "AVERAGE method is not supported"
+      }
+    ],
+    "entries_text": "2024-01-01 open Assets:Investments:HOOL                         HOOL \"AVERAGE\"\n\n2024-01-01 open Assets:Cash                                     USD\n\n2024-01-02 * \"Buy lot A\"\n  Assets:Investments:HOOL     5 HOOL {100 USD, 2024-01-02}\n  Assets:Cash              -500 USD\n\n2024-01-03 * \"Buy lot B\"\n  Assets:Investments:HOOL     5 HOOL {110 USD, 2024-01-03}\n  Assets:Cash              -550 USD\n\n2024-01-10 * \"Try to sell\"\n\n"
+  }
+]
