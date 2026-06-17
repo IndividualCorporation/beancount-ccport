@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, HashMap};
 fn parse_config(
     config_str: &str,
 ) -> Option<HashMap<String, Option<BTreeSet<String>>>> {
-    Python::with_gil(|py| -> Option<HashMap<String, Option<BTreeSet<String>>>> {
+    Python::attach(|py| -> Option<HashMap<String, Option<BTreeSet<String>>>> {
         let globals = PyDict::new(py);
         let result = py.eval(config_str, Some(&globals), None).ok()?;
         let dict: &Bound<'_, PyDict> = result.cast().ok()?;

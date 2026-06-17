@@ -91,7 +91,7 @@ pub fn get_commodity_map_ex(
 }
 
 fn parse_config(config_str: &str) -> Result<HashMap<String, String>, ()> {
-    Python::with_gil(|py| {
+    Python::attach(|py| {
         let globals = PyDict::new(py);
         let result = py
             .eval(config_str, Some(&globals), None)
