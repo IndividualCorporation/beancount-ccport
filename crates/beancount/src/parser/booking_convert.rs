@@ -151,7 +151,7 @@ pub fn cost_to_py(py: Python<'_>, c: &Cost) -> PyResult<Py<PyAny>> {
     let n = decimal_to_py_decimal(py, c.number)?;
     let date = naive_to_py_date(py, c.date)?;
     let label: Py<PyAny> = match &c.label {
-        Some(s) => s.clone().into_py(py),
+        Some(s) => s.clone().into_pyobject(py).unwrap().into_any().unbind(),
         None => py.None(),
     };
     let module = py.import("beancount.core.position")?;
@@ -236,7 +236,7 @@ pub fn costspec_to_py(py: Python<'_>, cs: &RsCostSpec) -> PyResult<Py<PyAny>> {
     let number_per = optional_number_to_py(py, cs.number_per)?;
     let number_total = optional_number_to_py(py, cs.number_total)?;
     let currency: Py<PyAny> = match &cs.currency {
-        CurrencyOpt::Set(s) => s.clone().into_py(py),
+        CurrencyOpt::Set(s) => s.clone().into_pyobject(py).unwrap().into_any().unbind(),
         CurrencyOpt::None => py.None(),
         CurrencyOpt::Missing => py
             .import("beancount.core.number")?
@@ -248,11 +248,11 @@ pub fn costspec_to_py(py: Python<'_>, cs: &RsCostSpec) -> PyResult<Py<PyAny>> {
         None => py.None(),
     };
     let label: Py<PyAny> = match &cs.label {
-        Some(s) => s.clone().into_py(py),
+        Some(s) => s.clone().into_pyobject(py).unwrap().into_any().unbind(),
         None => py.None(),
     };
     let merge: Py<PyAny> = match cs.merge {
-        Some(b) => b.into_py(py),
+        Some(b) => b.into_pyobject(py).unwrap().to_owned().into_any().unbind(),
         None => py.None(),
     };
     let module = py.import("beancount.core.position")?;
@@ -523,7 +523,7 @@ pub fn booking_amount_to_py(py: Python<'_>, a: &BookingAmount) -> PyResult<Py<Py
                 Number::Real(d) => decimal_to_py_decimal(py, *d)?,
             };
             let c = match currency {
-                Some(s) => s.clone().into_py(py),
+                Some(s) => s.clone().into_pyobject(py).unwrap().into_any().unbind(),
                 None => missing.into(),
             };
             (n, c)
@@ -650,7 +650,7 @@ pub fn booking_posting_to_py(
 ) -> PyResult<Py<PyAny>> {
     let account: Py<PyAny> = match account_fallback {
         Some(a) => a.clone_ref(py),
-        None => p.account.clone().into_py(py),
+        None => p.account.clone().into_pyobject(py).unwrap().into_any().unbind(),
     };
     let units: Py<PyAny> = match &p.units {
         BookingAmount::AllMissing => py.None(),
@@ -863,13 +863,13 @@ pub fn entries_to_py_list(
                                 let bm = m.bind(py);
                                 if bm.is_none() {
                                     let d = PyDict::new(py);
-                                    d.into_py(py)
+                                    d.into_any().unbind()
                                 } else {
                                     let copied = bm.call_method0("copy")?;
-                                    copied.into_py(py)
+                                    copied.unbind()
                                 }
                             }
-                            None => PyDict::new(py).into_py(py),
+                            None => PyDict::new(py).into_any().unbind(),
                         };
                         new_meta
                             .bind(py)

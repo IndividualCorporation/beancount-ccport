@@ -237,7 +237,7 @@ impl Parser {
                     ))?
                 }
             };
-            let tup = PyTuple::new(py, [name, ln.into_py(py).into_bound(py), raw, value]);
+            let tup = PyTuple::new(py, [name, ln.into_pyobject(py).unwrap().into_any(), raw, value]);
             tuples_list.append(tup)?;
         }
         Py::new(

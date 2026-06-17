@@ -122,14 +122,14 @@ pub fn meta_to_py(py: Python<'_>, m: &Meta) -> PyResult<Py<PyAny>> {
     let dict = PyDict::new(py);
     for (k, v) in m {
         let pv: Py<PyAny> = match v {
-            MetaValue::Str(s) => s.clone().into_py(py),
-            MetaValue::Int(n) => n.into_py(py),
+            MetaValue::Str(s) => s.clone().into_pyobject(py).unwrap().into_any().unbind(),
+            MetaValue::Int(n) => n.into_pyobject(py).unwrap().into_any().unbind(),
             MetaValue::Decimal(d) => decimal_to_py_decimal(py, *d)?,
             MetaValue::Date(d) => naive_to_py_date(py, *d)?,
-            MetaValue::Account(a) => a.clone().into_py(py),
-            MetaValue::Currency(c) => c.clone().into_py(py),
-            MetaValue::Tag(t) => t.clone().into_py(py),
-            MetaValue::Bool(b) => b.into_py(py),
+            MetaValue::Account(a) => a.clone().into_pyobject(py).unwrap().into_any().unbind(),
+            MetaValue::Currency(c) => c.clone().into_pyobject(py).unwrap().into_any().unbind(),
+            MetaValue::Tag(t) => t.clone().into_pyobject(py).unwrap().into_any().unbind(),
+            MetaValue::Bool(b) => b.into_pyobject(py).unwrap().to_owned().into_any().unbind(),
             MetaValue::Amount(a) => amount_to_py(py, a)?,
             MetaValue::None => py.None(),
             MetaValue::Other(s) => {
@@ -143,7 +143,7 @@ pub fn meta_to_py(py: Python<'_>, m: &Meta) -> PyResult<Py<PyAny>> {
                 globals.set_item("datetime", datetime_mod)?;
                 match py.eval(s, Some(&globals), None) {
                     Ok(obj) => obj.unbind(),
-                    Err(_) => s.clone().into_py(py),
+                    Err(_) => s.clone().into_pyobject(py).unwrap().into_any().unbind(),
                 }
             }
         };
@@ -205,7 +205,7 @@ fn py_to_opt_flag(obj: &Bound<'_, PyAny>) -> PyResult<Option<char>> {
 
 fn opt_flag_to_py(py: Python<'_>, flag: Option<char>) -> Py<PyAny> {
     match flag {
-        Some(c) => c.to_string().into_py(py),
+        Some(c) => c.to_string().into_pyobject(py).unwrap().into_any().unbind(),
         None => py.None(),
     }
 }
@@ -241,7 +241,7 @@ pub fn py_to_open(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Open> {
 pub fn open_to_py(py: Python<'_>, o: &Open) -> PyResult<Py<PyAny>> {
     let ty = open_type(py).bind(py);
     let currencies: Py<PyAny> = match &o.currencies {
-        Some(v) => v.clone().into_py(py),
+        Some(v) => v.clone().into_pyobject(py)?.into_any().unbind(),
         None => py.None(),
     };
     let booking: Py<PyAny> = match o.booking {
@@ -518,7 +518,7 @@ fn custom_value_to_py(py: Python<'_>, v: &CustomValue) -> PyResult<Py<PyAny>> {
     let value_type = PyModule::import(py, "beancount.parser.grammar")?.getattr("ValueType")?;
     let (value, dtype): (Py<PyAny>, Py<PyAny>) = match v {
         CustomValue::Str(s) => (
-            s.clone().into_py(py),
+            s.clone().into_pyobject(py).unwrap().into_any().unbind(),
             py.get_type::<pyo3::types::PyString>().into(),
         ),
         CustomValue::Decimal(d) => (
@@ -534,13 +534,13 @@ fn custom_value_to_py(py: Python<'_>, v: &CustomValue) -> PyResult<Py<PyAny>> {
                 .into(),
         ),
         CustomValue::Account(a) => (
-            a.clone().into_py(py),
+            a.clone().into_pyobject(py).unwrap().into_any().unbind(),
             PyModule::import(py, "beancount.core.account")?
                 .getattr("TYPE")?
                 .into(),
         ),
         CustomValue::Currency(c) => (
-            c.clone().into_py(py),
+            c.clone().into_pyobject(py).unwrap().into_any().unbind(),
             py.get_type::<pyo3::types::PyString>().into(),
         ),
         CustomValue::Amount(a) => (
@@ -550,7 +550,7 @@ fn custom_value_to_py(py: Python<'_>, v: &CustomValue) -> PyResult<Py<PyAny>> {
                 .into(),
         ),
         CustomValue::Bool(b) => (
-            b.into_py(py),
+            b.into_pyobject(py).unwrap().to_owned().into_any().unbind(),
             py.get_type::<pyo3::types::PyBool>().into(),
         ),
     };
@@ -704,7 +704,7 @@ fn data_amount_slot_to_py(
                 None => py.None(),
             };
             let currency: Py<PyAny> = match &inc.currency {
-                CurrencyOpt::Set(s) => s.clone().into_py(py),
+                CurrencyOpt::Set(s) => s.clone().into_pyobject(py).unwrap().into_any().unbind(),
                 CurrencyOpt::Missing => missing.clone().into(),
                 CurrencyOpt::None => py.None(),
             };
@@ -790,7 +790,7 @@ pub fn transaction_to_py(py: Python<'_>, t: &Transaction) -> PyResult<Py<PyAny>>
         postings.append(posting_data_to_py(py, p)?)?;
     }
     let payee: Py<PyAny> = match &t.payee {
-        Some(s) => s.clone().into_py(py),
+        Some(s) => s.clone().into_pyobject(py).unwrap().into_any().unbind(),
         None => py.None(),
     };
     let args = (

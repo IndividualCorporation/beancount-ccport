@@ -10,8 +10,8 @@ use crate::parser::booking_convert::py_decimal_to_decimal;
 use crate::parser::builder::BuilderTrait;
 use chrono::{Datelike, NaiveDate};
 use pyo3::prelude::*;
-use pyo3::types::{PyString, PyTuple};
-use pyo3::IntoPy;
+use pyo3::types::PyString;
+use pyo3::IntoPyObject;
 use rust_decimal::Decimal;
 
 pub struct PyBuilder<'py> {
@@ -85,7 +85,7 @@ impl<'py> PyBuilder<'py> {
     /// Call `builder.<name>(*args)`. On exception, record a grammar error
     /// via the builder's `build_grammar_error` and return Py None — matches
     /// the C parser's `build_grammar_error_from_exception` shim.
-    fn call(&mut self, name: &str, lineno: i32, args: impl IntoPy<Py<PyTuple>>) -> Py<PyAny> {
+    fn call(&mut self, name: &str, lineno: i32, args: impl pyo3::call::PyCallArgs<'py>) -> Py<PyAny> {
         // If a builder call earlier in this directive already failed, don't
         // re-call upstream — return None straight away. This mirrors
         // bison's `YYERROR` behavior on action-raised exceptions: subsequent
@@ -165,7 +165,13 @@ impl<'py> BuilderTrait for PyBuilder<'py> {
         PyString::new(self.py, k).into_any().unbind()
     }
     fn value_from_bool(&mut self, b: bool) -> Py<PyAny> {
-        b.into_py(self.py)
+        // Infallible for bool; Output is Borrowed<PyBool> (interned singleton),
+        // so take ownership before normalizing to Py<PyAny>.
+        b.into_pyobject(self.py)
+            .unwrap()
+            .to_owned()
+            .into_any()
+            .unbind()
     }
     fn value_none(&mut self) -> Py<PyAny> {
         self.py.None()
