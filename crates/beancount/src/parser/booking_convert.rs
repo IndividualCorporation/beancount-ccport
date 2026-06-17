@@ -397,7 +397,7 @@ pub fn py_to_inventory(py: Python<'_>, obj: &Py<PyAny>) -> PyResult<Inventory> {
     let mut inv = Inventory::new();
     let positions = obj.call_method0(py, "get_positions")?;
     let bound = positions.bind(py);
-    for item in bound.iter()? {
+    for item in bound.try_iter()? {
         let item = item?;
         let pos_obj: Py<PyAny> = item.into();
         let pos = py_to_position(py, &pos_obj)?;
@@ -597,6 +597,7 @@ fn booking_cost_to_py(py: Python<'_>, c: &BookingCost) -> PyResult<Py<PyAny>> {
 /// Convert one Python `Posting` to a `BookingPosting`. Returns the
 /// translation plus the opaque Python `account`, `flag`, and `meta`
 /// objects so they can be re-emitted on the round-trip.
+#[allow(clippy::type_complexity)]
 pub fn py_to_booking_posting(
     py: Python<'_>,
     obj: &Py<PyAny>,
@@ -696,7 +697,7 @@ pub fn py_list_to_entries(
     let infer_tolerances = interpolate_mod.getattr("infer_tolerances")?;
     let bound = entries.bind(py);
     let mut out = Vec::with_capacity(bound.len().unwrap_or(0));
-    for item in bound.iter()? {
+    for item in bound.try_iter()? {
         let item = item?;
         let py_obj: Py<PyAny> = item.clone().into();
         let type_name: String = item.get_type().name()?.to_string();
@@ -714,7 +715,7 @@ pub fn py_list_to_entries(
             let mut posting_flags = Vec::new();
             let mut source_by_lineno: HashMap<u32, usize> = HashMap::new();
             let mut auto_posting_linenos: std::collections::HashSet<u32> = std::collections::HashSet::new();
-            for (i, p) in postings_obj.iter()?.enumerate() {
+            for (i, p) in postings_obj.try_iter()?.enumerate() {
                 let p = p?;
                 let p_obj: Py<PyAny> = p.into();
                 let (bp, a, f, m) = py_to_booking_posting(py, &p_obj)?;
@@ -752,7 +753,7 @@ pub fn py_list_to_entries(
                 let mut out: HashMap<String, Decimal> = HashMap::new();
                 let bound = tol_py.bind(py);
                 let items = bound.call_method0("items")?;
-                for it in items.iter()? {
+                for it in items.try_iter()? {
                     let it = it?;
                     let key_obj = it.get_item(0)?;
                     let Ok(k) = key_obj.extract::<String>() else {
@@ -923,7 +924,7 @@ pub fn collect_methods_from_open(
 ) -> PyResult<HashMap<String, Booking>> {
     let bound = entries.bind(py);
     let mut methods: HashMap<String, Booking> = HashMap::new();
-    for item in bound.iter()? {
+    for item in bound.try_iter()? {
         let item = item?;
         let type_name: String = item.get_type().name()?.to_string();
         if type_name != "Open" {
@@ -964,7 +965,7 @@ pub fn py_options_map(py: Python<'_>, options_map: &Py<PyAny>) -> PyResult<RsOpt
         if !tol.is_none() {
             // dict[str, Decimal] — iterate items.
             if let Ok(items) = tol.call_method0("items") {
-                for item in items.iter()? {
+                for item in items.try_iter()? {
                     let item = item?;
                     let k: String = item.get_item(0)?.extract()?;
                     let v_obj: Py<PyAny> = item.get_item(1)?.into();
@@ -989,7 +990,7 @@ pub fn py_initial_balances(
     let mut out: HashMap<String, Inventory> = HashMap::new();
     let bound = obj.bind(py);
     let items = bound.call_method0("items")?;
-    for item in items.iter()? {
+    for item in items.try_iter()? {
         let item = item?;
         let k: String = item.get_item(0)?.extract()?;
         let v_obj: Py<PyAny> = item.get_item(1)?.into();

@@ -141,8 +141,11 @@ pub fn meta_to_py(py: Python<'_>, m: &Meta) -> PyResult<Py<PyAny>> {
                 globals.set_item("Decimal", decimal)?;
                 let datetime_mod = PyModule::import(py, "datetime")?;
                 globals.set_item("datetime", datetime_mod)?;
-                match py.eval(s, Some(&globals), None) {
-                    Ok(obj) => obj.unbind(),
+                match std::ffi::CString::new(s.as_str()) {
+                    Ok(code) => match py.eval(code.as_c_str(), Some(&globals), None) {
+                        Ok(obj) => obj.unbind(),
+                        Err(_) => s.clone().into_pyobject(py).unwrap().into_any().unbind(),
+                    },
                     Err(_) => s.clone().into_pyobject(py).unwrap().into_any().unbind(),
                 }
             }
@@ -163,7 +166,7 @@ fn py_to_opt_strset(obj: &Bound<'_, PyAny>) -> PyResult<Option<BTreeSet<String>>
         return Ok(None);
     }
     let mut set = BTreeSet::new();
-    for item in obj.iter()? {
+    for item in obj.try_iter()? {
         set.insert(item?.extract::<String>()?);
     }
     Ok(Some(set))
@@ -172,7 +175,7 @@ fn py_to_opt_strset(obj: &Bound<'_, PyAny>) -> PyResult<Option<BTreeSet<String>>
 /// Read a required `frozenset[str]` field into a `BTreeSet`.
 fn py_to_strset(obj: &Bound<'_, PyAny>) -> PyResult<BTreeSet<String>> {
     let mut set = BTreeSet::new();
-    for item in obj.iter()? {
+    for item in obj.try_iter()? {
         set.insert(item?.extract::<String>()?);
     }
     Ok(set)
@@ -180,7 +183,7 @@ fn py_to_strset(obj: &Bound<'_, PyAny>) -> PyResult<BTreeSet<String>> {
 
 /// Build a Python `frozenset` from a `BTreeSet<String>`.
 fn strset_to_py(py: Python<'_>, set: &BTreeSet<String>) -> PyResult<Py<PyAny>> {
-    let list = PyList::new(py, set.iter());
+    let list = PyList::new(py, set.iter())?;
     Ok(py
         .get_type::<pyo3::types::PyFrozenSet>()
         .call1((list,))?
@@ -560,7 +563,7 @@ fn custom_value_to_py(py: Python<'_>, v: &CustomValue) -> PyResult<Py<PyAny>> {
 pub fn py_to_custom(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Custom> {
     let values_py = obj.getattr("values")?;
     let mut values = Vec::new();
-    for v in values_py.iter()? {
+    for v in values_py.try_iter()? {
         values.push(py_to_custom_value(py, &v?)?);
     }
     Ok(Custom {
@@ -924,14 +927,14 @@ pub fn account_types_to_py(py: Python<'_>, a: &AccountTypes) -> PyResult<Py<PyAn
 pub fn py_to_price_map(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<PriceMap> {
     let mut map = std::collections::HashMap::new();
     let items = obj.call_method0("items")?;
-    for item in items.iter()? {
+    for item in items.try_iter()? {
         let item = item?;
         let key_tuple = item.get_item(0)?;
         let base: String = key_tuple.get_item(0)?.extract()?;
         let quote: String = key_tuple.get_item(1)?.extract()?;
         let entries_py = item.get_item(1)?;
         let mut entries: Vec<(NaiveDate, Decimal)> = Vec::new();
-        for e in entries_py.iter()? {
+        for e in entries_py.try_iter()? {
             let e = e?;
             let date = py_date_to_naive(py, &e.get_item(0)?.into())?;
             let num = py_decimal_to_decimal(py, &e.get_item(1)?.into())?;
@@ -940,7 +943,7 @@ pub fn py_to_price_map(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Price
         map.insert((base, quote), entries);
     }
     let mut forward_pairs: Vec<CurrencyPair> = Vec::new();
-    for p in obj.getattr("forward_pairs")?.iter()? {
+    for p in obj.getattr("forward_pairs")?.try_iter()? {
         let p = p?;
         forward_pairs.push((p.get_item(0)?.extract()?, p.get_item(1)?.extract()?));
     }
@@ -1136,7 +1139,7 @@ pub fn py_to_options_map(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Opt
         let loader_mod = py.import("beancount.loader")?;
         if let Ok(auto) = loader_mod.getattr("PLUGINS_AUTO") {
             let mut plugins_auto: Vec<(String, Option<String>)> = Vec::new();
-            for item in auto.iter()? {
+            for item in auto.try_iter()? {
                 let item = item?;
                 let name: String = item.get_item(0)?.extract()?;
                 let config_obj = item.get_item(1)?;
@@ -1362,7 +1365,7 @@ fn py_to_realaccount_inner(
     let account: String = obj.getattr("account")?.extract()?;
     let mut ra = RealAccount::new(account);
     let txn_postings = obj.getattr("txn_postings")?;
-    for item in txn_postings.iter()? {
+    for item in txn_postings.try_iter()? {
         let item = item?;
         ra.txn_postings.push(py_to_real_entry(py, &item, entries_out)?);
     }
@@ -1370,7 +1373,7 @@ fn py_to_realaccount_inner(
     let balance_pyobj: Py<PyAny> = balance_obj.clone().into();
     ra.balance = py_to_inventory(py, &balance_pyobj)?;
     let items = obj.call_method0("items")?;
-    for item in items.iter()? {
+    for item in items.try_iter()? {
         let item = item?;
         let key: String = item.get_item(0)?.extract()?;
         let child_obj = item.get_item(1)?;

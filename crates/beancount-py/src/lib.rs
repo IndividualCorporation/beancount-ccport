@@ -237,7 +237,7 @@ impl Parser {
                     ))?
                 }
             };
-            let tup = PyTuple::new(py, [name, ln.into_pyobject(py).unwrap().into_any(), raw, value]);
+            let tup = PyTuple::new(py, [name, ln.into_pyobject(py).unwrap().into_any(), raw, value])?;
             tuples_list.append(tup)?;
         }
         Py::new(
@@ -958,7 +958,7 @@ fn _load(
             let mut py_entries: Py<PyAny> = cc::directive_list_to_py(py, &entries)?;
             let mut errors: Vec<LoadError> = Vec::new();
             let plugins_attr = module.getattr("__plugins__")?;
-            for fname in plugins_attr.iter()? {
+            for fname in plugins_attr.try_iter()? {
                 let fname = fname?;
                 let callback = if let Ok(name) = fname.extract::<String>() {
                     module.getattr(name.as_str())?
@@ -976,7 +976,7 @@ fn _load(
                 let ret0 = res.get_item(0)?;
                 let as_seq = ret0.cast::<pyo3::types::PySequence>()?;
                 py_entries = as_seq.to_list()?.into_any().unbind();
-                for e in res.get_item(1)?.iter()? {
+                for e in res.get_item(1)?.try_iter()? {
                     errors.push(py_to_load_error(py, &e?)?);
                 }
             }

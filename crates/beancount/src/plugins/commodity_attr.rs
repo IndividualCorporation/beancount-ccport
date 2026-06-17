@@ -13,7 +13,8 @@ fn parse_config(
 ) -> Option<HashMap<String, Option<BTreeSet<String>>>> {
     Python::attach(|py| -> Option<HashMap<String, Option<BTreeSet<String>>>> {
         let globals = PyDict::new(py);
-        let result = py.eval(config_str, Some(&globals), None).ok()?;
+        let code = std::ffi::CString::new(config_str).ok()?;
+        let result = py.eval(code.as_c_str(), Some(&globals), None).ok()?;
         let dict: &Bound<'_, PyDict> = result.cast().ok()?;
         let mut validmap: HashMap<String, Option<BTreeSet<String>>> = HashMap::new();
         for (k, v) in dict.iter() {
@@ -22,7 +23,7 @@ fn parse_config(
                 validmap.insert(ks, None);
             } else {
                 let mut set = BTreeSet::new();
-                for item in v.iter().ok()? {
+                for item in v.try_iter().ok()? {
                     let item = item.ok()?;
                     let s: String = item.extract().ok()?;
                     set.insert(s);
@@ -132,7 +133,7 @@ mod tests {
 
     #[test]
     fn missing_attribute_flagged() {
-        pyo3::prepare_freethreaded_python();
+        pyo3::Python::initialize();
         let entries = vec![commodity_with("USD", &[])];
         let (_, errs) = validate_commodity_attr(
             entries,
@@ -145,7 +146,7 @@ mod tests {
 
     #[test]
     fn valid_value_passes() {
-        pyo3::prepare_freethreaded_python();
+        pyo3::Python::initialize();
         let entries = vec![commodity_with(
             "AAPL",
             &[("sector", MetaValue::Str("Technology".into()))],
@@ -160,7 +161,7 @@ mod tests {
 
     #[test]
     fn invalid_value_flagged() {
-        pyo3::prepare_freethreaded_python();
+        pyo3::Python::initialize();
         let entries = vec![commodity_with(
             "AAPL",
             &[("sector", MetaValue::Str("Bogus".into()))],
@@ -176,7 +177,7 @@ mod tests {
 
     #[test]
     fn none_values_only_check_presence() {
-        pyo3::prepare_freethreaded_python();
+        pyo3::Python::initialize();
         let entries = vec![commodity_with(
             "AAPL",
             &[("name", MetaValue::Str("Apple Inc".into()))],

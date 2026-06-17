@@ -93,8 +93,9 @@ pub fn get_commodity_map_ex(
 fn parse_config(config_str: &str) -> Result<HashMap<String, String>, ()> {
     Python::attach(|py| {
         let globals = PyDict::new(py);
+        let code = std::ffi::CString::new(config_str).map_err(|_| ())?;
         let result = py
-            .eval(config_str, Some(&globals), None)
+            .eval(code.as_c_str(), Some(&globals), None)
             .map_err(|_| ())?;
         let dict: &Bound<'_, PyDict> = result.cast().map_err(|_| ())?;
         let mut out = HashMap::new();
@@ -285,7 +286,7 @@ mod tests {
 
     #[test]
     fn ignore_map_skips_matched_currency() {
-        pyo3::prepare_freethreaded_python();
+        pyo3::Python::initialize();
         let entries = vec![
             open("Assets:Options", ymd(2024, 1, 1), None),
             txn(ymd(2024, 1, 2), "Assets:Options", "QQQ_X"),
@@ -300,7 +301,7 @@ mod tests {
 
     #[test]
     fn invalid_config_yields_config_error() {
-        pyo3::prepare_freethreaded_python();
+        pyo3::Python::initialize();
         let entries = vec![open("Assets:Cash", ymd(2024, 1, 1), None)];
         let (_, errs) = validate_commodity_directives(
             entries,
