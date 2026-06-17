@@ -96,7 +96,7 @@ fn parse_config(config_str: &str) -> Result<HashMap<String, String>, ()> {
         let result = py
             .eval(config_str, Some(&globals), None)
             .map_err(|_| ())?;
-        let dict: &Bound<'_, PyDict> = result.downcast().map_err(|_| ())?;
+        let dict: &Bound<'_, PyDict> = result.cast().map_err(|_| ())?;
         let mut out = HashMap::new();
         for (k, v) in dict.iter() {
             let ks: String = k.extract().map_err(|_| ())?;

@@ -47,7 +47,7 @@ macro_rules! cached_type {
             static CELL: OnceCell<Py<PyType>> = OnceCell::new();
             CELL.get_or_init(|| {
                 let m = PyModule::import(py, $module).unwrap();
-                let ty: Bound<'_, PyType> = m.getattr($attr).unwrap().downcast_into().unwrap();
+                let ty: Bound<'_, PyType> = m.getattr($attr).unwrap().cast_into().unwrap();
                 ty.unbind()
             })
         }
@@ -76,7 +76,7 @@ cached_type!(custom_type, "beancount.core.data", "Custom");
 /// anything else is stringified into `MetaValue::Other`.
 pub fn py_to_meta(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Meta> {
     let mut out = Meta::new();
-    let dict: &Bound<'_, PyDict> = obj.downcast()?;
+    let dict: &Bound<'_, PyDict> = obj.cast()?;
     for (k, v) in dict.iter() {
         let key: String = k.extract()?;
         let value = if v.is_none() {
@@ -750,7 +750,7 @@ pub fn posting_data_to_py(py: Python<'_>, p: &Posting) -> PyResult<Py<PyAny>> {
 
 pub fn py_to_transaction(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Transaction> {
     let postings_py = obj.getattr("postings")?;
-    let postings_list: &Bound<'_, PyList> = postings_py.downcast()?;
+    let postings_list: &Bound<'_, PyList> = postings_py.cast()?;
     let mut postings = Vec::with_capacity(postings_list.len());
     for p in postings_list.iter() {
         postings.push(py_to_posting_data(py, &p)?);
@@ -984,7 +984,7 @@ pub fn py_to_display_context(_py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResul
     let mut dc = DisplayContext::new();
     dc.set_commas(obj.getattr("commas")?.extract()?);
     let ccontexts = obj.getattr("ccontexts")?;
-    let ccontexts_dict: &Bound<'_, PyDict> = ccontexts.downcast()?;
+    let ccontexts_dict: &Bound<'_, PyDict> = ccontexts.cast()?;
     for (currency, ctx) in ccontexts_dict.iter() {
         let cur: String = currency.extract()?;
         if ctx.hasattr("fractional_digits")? {
@@ -1006,7 +1006,7 @@ pub fn py_to_display_context(_py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResul
             let integer_max: i32 = ctx.getattr("integer_max")?.extract()?;
             let frac_dist = ctx.getattr("fractional_dist")?;
             let hist = frac_dist.getattr("hist")?;
-            let hist_dict: &Bound<'_, PyDict> = hist.downcast()?;
+            let hist_dict: &Bound<'_, PyDict> = hist.cast()?;
             if let CurrencyContext::Learned {
                 has_sign: hs,
                 integer_max: im,
@@ -1104,7 +1104,7 @@ use crate::parser::options::{OptionsMap, PluginProcessingMode};
 /// Read the loader/ops-relevant keys from a Python `options_map` dict into the
 /// typed Rust `OptionsMap`. Missing keys fall back to `OptionsMap::default()`.
 pub fn py_to_options_map(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<OptionsMap> {
-    let dict: &Bound<'_, PyDict> = obj.downcast()?;
+    let dict: &Bound<'_, PyDict> = obj.cast()?;
     let mut opts = OptionsMap::default();
 
     if let Some(v) = dict.get_item("filename")? {
@@ -1117,7 +1117,7 @@ pub fn py_to_options_map(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Opt
     }
     if let Some(v) = dict.get_item("plugin")? {
         let mut plugins: Vec<(String, Option<String>)> = Vec::new();
-        for item in v.downcast::<PyList>()?.iter() {
+        for item in v.cast::<PyList>()?.iter() {
             let name: String = item.get_item(0)?.extract()?;
             let config_obj = item.get_item(1)?;
             let config: Option<String> = if config_obj.is_none() {
@@ -1170,7 +1170,7 @@ pub fn py_to_options_map(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Opt
         opts.infer_tolerance_from_cost = v.extract()?;
     }
     if let Some(v) = dict.get_item("inferred_tolerance_default")? {
-        let map: &Bound<'_, PyDict> = v.downcast()?;
+        let map: &Bound<'_, PyDict> = v.cast()?;
         let mut out = std::collections::HashMap::new();
         for (k, val) in map.iter() {
             let currency: String = k.extract()?;

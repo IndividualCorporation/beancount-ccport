@@ -308,7 +308,7 @@ fn filename_pyobj(
 fn set_options_filename(py: Python<'_>, builder: &Py<PyAny>, fname: &Py<PyAny>) -> PyResult<()> {
     let bb = builder.bind(py);
     let options = bb.getattr("options")?;
-    let dict = options.downcast::<PyDict>()?;
+    let dict = options.cast::<PyDict>()?;
     dict.set_item("filename", fname.bind(py))?;
     Ok(())
 }
@@ -348,7 +348,7 @@ fn read_to_string_or_lexer_error(
         Err(_) => return None,
     };
     let buf_bound = buf.bind(py);
-    if let Ok(b) = buf_bound.downcast::<PyBytes>() {
+    if let Ok(b) = buf_bound.cast::<PyBytes>() {
         match std::str::from_utf8(b.as_bytes()) {
             Ok(s) => Some(s.to_owned()),
             Err(e) => {
@@ -363,7 +363,7 @@ fn read_to_string_or_lexer_error(
                 None
             }
         }
-    } else if let Ok(py_s) = buf_bound.downcast::<PyString>() {
+    } else if let Ok(py_s) = buf_bound.cast::<PyString>() {
         Some(py_s.to_cow().ok()?.into_owned())
     } else {
         let _ = builder.bind(py).call_method1(
@@ -561,7 +561,7 @@ fn _test_directive_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>
 
 #[pyfunction]
 fn _test_directive_list_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
-    let list: &Bound<'_, pyo3::types::PyList> = x.bind(py).downcast()?;
+    let list: &Bound<'_, pyo3::types::PyList> = x.bind(py).cast()?;
     let ds = cc::py_to_directive_list(py, list)?;
     cc::directive_list_to_py(py, &ds)
 }
@@ -707,7 +707,7 @@ fn py_to_load_error(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<LoadErro
             // legitimately set `error.entry` to a list of directives. The
             // Rust-side `LoadError.entry` is `Option<Directive>`, so collapse
             // a list to its first element.
-            if let Ok(list) = e.downcast::<pyo3::types::PyList>() {
+            if let Ok(list) = e.cast::<pyo3::types::PyList>() {
                 if list.is_empty() {
                     None
                 } else {
@@ -759,7 +759,7 @@ fn _load(
     let _ = (log_timings, extra_validations);
 
     // Convert the Python `sources` list of `(str, bool)` tuples to Rust.
-    let sources_list = sources.bind(py).downcast::<PyList>()?;
+    let sources_list = sources.bind(py).cast::<PyList>()?;
     let mut rs_sources: Vec<(String, bool)> = Vec::new();
     for item in sources_list.iter() {
         let source: String = item.get_item(0)?.extract()?;
@@ -818,11 +818,11 @@ fn _load(
             Ok(triple) => {
                 let parse_one = || -> PyResult<loader::ParseResult> {
                     let entries_obj = triple.get_item(0)?;
-                    let entries_list = entries_obj.downcast::<PyList>()?;
+                    let entries_list = entries_obj.cast::<PyList>()?;
                     let entries = cc::py_to_directive_list(py, entries_list)?;
                     let errors_obj = triple.get_item(1)?;
                     let mut errors: Vec<LoadError> = Vec::new();
-                    for e in errors_obj.downcast::<PyList>()?.iter() {
+                    for e in errors_obj.cast::<PyList>()?.iter() {
                         errors.push(py_to_load_error(py, &e)?);
                     }
                     let options_obj = triple.get_item(2)?;
@@ -878,9 +878,9 @@ fn _load(
             };
             let result = booking_mod.call_method1("book", (py_entries, py_options))?;
             let booked_obj = result.get_item(0)?;
-            let booked = cc::py_to_directive_list(py, booked_obj.downcast::<PyList>()?)?;
+            let booked = cc::py_to_directive_list(py, booked_obj.cast::<PyList>()?)?;
             let mut errors: Vec<LoadError> = Vec::new();
-            for e in result.get_item(1)?.downcast::<PyList>()?.iter() {
+            for e in result.get_item(1)?.cast::<PyList>()?.iter() {
                 errors.push(py_to_load_error(py, &e)?);
             }
             Ok((booked, errors))
@@ -974,14 +974,14 @@ fn _load(
                 // via PySequence so the next callback and the final
                 // `py_to_directive_list` always see a list.
                 let ret0 = res.get_item(0)?;
-                let as_seq = ret0.downcast::<pyo3::types::PySequence>()?;
+                let as_seq = ret0.cast::<pyo3::types::PySequence>()?;
                 py_entries = as_seq.to_list()?.into_any().unbind();
                 for e in res.get_item(1)?.iter()? {
                     errors.push(py_to_load_error(py, &e?)?);
                 }
             }
             let entries_bound = py_entries.bind(py);
-            let out = cc::py_to_directive_list(py, entries_bound.downcast::<PyList>()?)?;
+            let out = cc::py_to_directive_list(py, entries_bound.cast::<PyList>()?)?;
             Ok((out, errors))
         };
         match run() {
@@ -1012,7 +1012,7 @@ fn _load(
             }
             let sys = py.import("sys")?;
             let path = sys.getattr("path")?;
-            let path_list = path.downcast::<PyList>()?;
+            let path_list = path.cast::<PyList>()?;
             let saved = path_list.call_method0("copy")?;
             for (i, entry) in options.pythonpath.iter().enumerate() {
                 path_list.call_method1("insert", (i, entry.clone()))?;
@@ -1043,7 +1043,7 @@ fn _load(
     // re-materializes a fresh directive list, so re-link each error's `entry`
     // to the structurally-equal object already in `py_entries` by index.
     let py_errors = PyList::empty(py);
-    let py_entries_bound = py_entries.bind(py).downcast::<PyList>()?;
+    let py_entries_bound = py_entries.bind(py).cast::<PyList>()?;
     for err in &errors {
         let entry_obj: Option<Py<PyAny>> = match &err.entry {
             Some(d) => entries
@@ -1061,7 +1061,7 @@ fn _load(
     // produced an options dict (empty input), build a minimal one.
     let py_options: Py<PyAny> = match &*top_options.borrow() {
         Some(o) => {
-            let dict = o.bind(py).downcast::<pyo3::types::PyDict>()?.clone();
+            let dict = o.bind(py).cast::<pyo3::types::PyDict>()?.clone();
             cc::write_options_map_to_py(py, &dict, &options_map)?;
             dict.unbind().into()
         }
@@ -1091,7 +1091,7 @@ fn _print_entries(
     dcontext: Option<Py<PyAny>>,
 ) -> PyResult<String> {
     let entries_bound = entries.bind(py);
-    let entries_list = entries_bound.downcast::<PyList>()?;
+    let entries_list = entries_bound.cast::<PyList>()?;
     let directives = cc::py_to_directive_list(py, entries_list)?;
     let dctx = match dcontext {
         Some(obj) if !obj.is_none(py) => Some(cc::py_to_display_context(py, obj.bind(py))?),
@@ -1122,7 +1122,7 @@ fn _print_entries(
 #[pyfunction]
 fn _realize(py: Python<'_>, entries: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let entries_bound = entries.bind(py);
-    let entries_list = entries_bound.downcast::<PyList>()?;
+    let entries_list = entries_bound.cast::<PyList>()?;
     let directives = cc::py_to_directive_list(py, entries_list)?;
     let root = beancount::core::realization::realize(&directives, &[], true);
     cc::realaccount_to_py(py, &root, &directives)

@@ -14,7 +14,7 @@ fn parse_config(
     Python::with_gil(|py| -> Option<HashMap<String, Option<BTreeSet<String>>>> {
         let globals = PyDict::new(py);
         let result = py.eval(config_str, Some(&globals), None).ok()?;
-        let dict: &Bound<'_, PyDict> = result.downcast().ok()?;
+        let dict: &Bound<'_, PyDict> = result.cast().ok()?;
         let mut validmap: HashMap<String, Option<BTreeSet<String>>> = HashMap::new();
         for (k, v) in dict.iter() {
             let ks: String = k.extract().ok()?;
