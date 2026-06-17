@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - 2026-06-17
+
+### Security
+
+- Upgraded `pyo3` 0.22 → 0.29, clearing **RUSTSEC-2026-0177** (the pyo3 0.22
+  advisory). This is an API-migration-only change; no behavioral changes.
+  Full parity retained: upstream `pytest beancount/` = **1096 passed / 0
+  failed**; cargo test = **591 lib + 27 bin** green. `deny.toml` unchanged —
+  the advisory clears naturally because pyo3 0.29 is unaffected.
+
+---
+
 ## [0.1.0] - 2026-05-16
 
 Initial public release of the Rust port of Beancount v3.2.2.

@@ -10,8 +10,8 @@ use crate::parser::booking_convert::py_decimal_to_decimal;
 use crate::parser::builder::BuilderTrait;
 use chrono::{Datelike, NaiveDate};
 use pyo3::prelude::*;
-use pyo3::types::{PyString, PyTuple};
-use pyo3::IntoPy;
+use pyo3::types::PyString;
+use pyo3::IntoPyObject;
 use rust_decimal::Decimal;
 
 pub struct PyBuilder<'py> {
@@ -56,11 +56,11 @@ pub struct PyBuilder<'py> {
 
 impl<'py> PyBuilder<'py> {
     pub fn new(py: Python<'py>, builder: Bound<'py, PyAny>) -> PyResult<Self> {
-        let decimal_mod = py.import_bound("decimal")?;
+        let decimal_mod = py.import("decimal")?;
         let decimal_type = decimal_mod.getattr("Decimal")?;
-        let datetime_mod = py.import_bound("datetime")?;
+        let datetime_mod = py.import("datetime")?;
         let date_type = datetime_mod.getattr("date")?;
-        let number_mod = py.import_bound("beancount.core.number")?;
+        let number_mod = py.import("beancount.core.number")?;
         let missing_obj = number_mod.getattr("MISSING")?;
         Ok(Self {
             py,
@@ -85,7 +85,7 @@ impl<'py> PyBuilder<'py> {
     /// Call `builder.<name>(*args)`. On exception, record a grammar error
     /// via the builder's `build_grammar_error` and return Py None — matches
     /// the C parser's `build_grammar_error_from_exception` shim.
-    fn call(&mut self, name: &str, lineno: i32, args: impl IntoPy<Py<PyTuple>>) -> PyObject {
+    fn call(&mut self, name: &str, lineno: i32, args: impl pyo3::call::PyCallArgs<'py>) -> Py<PyAny> {
         // If a builder call earlier in this directive already failed, don't
         // re-call upstream — return None straight away. This mirrors
         // bison's `YYERROR` behavior on action-raised exceptions: subsequent
@@ -97,12 +97,12 @@ impl<'py> PyBuilder<'py> {
             Ok(v) => v.unbind(),
             Err(e) => {
                 let estr = e
-                    .value_bound(self.py)
+                    .value(self.py)
                     .str()
                     .map(|s| s.to_string())
                     .unwrap_or_default();
                 let cls = e
-                    .get_type_bound(self.py)
+                    .get_type(self.py)
                     .name()
                     .map(|s| s.to_string())
                     .unwrap_or_default();
@@ -121,7 +121,7 @@ impl<'py> PyBuilder<'py> {
     }
 
 
-    fn decimal_from(&self, d: Decimal) -> PyObject {
+    fn decimal_from(&self, d: Decimal) -> Py<PyAny> {
         match self.decimal_type.call1((d.to_string(),)) {
             Ok(v) => v.unbind(),
             Err(_) => self.py.None(),
@@ -130,9 +130,9 @@ impl<'py> PyBuilder<'py> {
 }
 
 impl<'py> BuilderTrait for PyBuilder<'py> {
-    type Value = PyObject;
+    type Value = Py<PyAny>;
 
-    fn value_from_date(&mut self, d: NaiveDate) -> PyObject {
+    fn value_from_date(&mut self, d: NaiveDate) -> Py<PyAny> {
         // Use Python's datetime.date(y, m, d) instead of pyo3::types::PyDate,
         // which is gated on not(Py_LIMITED_API) and unavailable with abi3.
         match self
@@ -143,76 +143,82 @@ impl<'py> BuilderTrait for PyBuilder<'py> {
             Err(_) => self.py.None(),
         }
     }
-    fn value_from_number(&mut self, n: Decimal) -> PyObject {
+    fn value_from_number(&mut self, n: Decimal) -> Py<PyAny> {
         self.decimal_from(n)
     }
-    fn value_from_string(&mut self, s: &str) -> PyObject {
-        PyString::new_bound(self.py, s).into_any().unbind()
+    fn value_from_string(&mut self, s: &str) -> Py<PyAny> {
+        PyString::new(self.py, s).into_any().unbind()
     }
-    fn value_from_currency(&mut self, c: &str) -> PyObject {
-        PyString::new_bound(self.py, c).into_any().unbind()
+    fn value_from_currency(&mut self, c: &str) -> Py<PyAny> {
+        PyString::new(self.py, c).into_any().unbind()
     }
-    fn value_from_account_str(&mut self, a: &str) -> PyObject {
-        PyString::new_bound(self.py, a).into_any().unbind()
+    fn value_from_account_str(&mut self, a: &str) -> Py<PyAny> {
+        PyString::new(self.py, a).into_any().unbind()
     }
-    fn value_from_tag(&mut self, t: &str) -> PyObject {
-        PyString::new_bound(self.py, t).into_any().unbind()
+    fn value_from_tag(&mut self, t: &str) -> Py<PyAny> {
+        PyString::new(self.py, t).into_any().unbind()
     }
-    fn value_from_link(&mut self, l: &str) -> PyObject {
-        PyString::new_bound(self.py, l).into_any().unbind()
+    fn value_from_link(&mut self, l: &str) -> Py<PyAny> {
+        PyString::new(self.py, l).into_any().unbind()
     }
-    fn value_from_key(&mut self, k: &str) -> PyObject {
-        PyString::new_bound(self.py, k).into_any().unbind()
+    fn value_from_key(&mut self, k: &str) -> Py<PyAny> {
+        PyString::new(self.py, k).into_any().unbind()
     }
-    fn value_from_bool(&mut self, b: bool) -> PyObject {
-        b.into_py(self.py)
+    fn value_from_bool(&mut self, b: bool) -> Py<PyAny> {
+        // Infallible for bool; Output is Borrowed<PyBool> (interned singleton),
+        // so take ownership before normalizing to Py<PyAny>.
+        b.into_pyobject(self.py)
+            .unwrap()
+            .to_owned()
+            .into_any()
+            .unbind()
     }
-    fn value_none(&mut self) -> PyObject {
+    fn value_none(&mut self) -> Py<PyAny> {
         self.py.None()
     }
-    fn value_missing(&mut self) -> PyObject {
+    fn value_missing(&mut self) -> Py<PyAny> {
         self.missing_obj.clone().unbind()
     }
 
-    fn num_add(&mut self, a: PyObject, b: PyObject) -> PyObject {
+    fn num_add(&mut self, a: Py<PyAny>, b: Py<PyAny>) -> Py<PyAny> {
         match a.bind(self.py).add(b.bind(self.py)) {
             Ok(v) => v.unbind(),
             Err(_) => self.py.None(),
         }
     }
-    fn num_sub(&mut self, a: PyObject, b: PyObject) -> PyObject {
+    fn num_sub(&mut self, a: Py<PyAny>, b: Py<PyAny>) -> Py<PyAny> {
         match a.bind(self.py).sub(b.bind(self.py)) {
             Ok(v) => v.unbind(),
             Err(_) => self.py.None(),
         }
     }
-    fn num_mul(&mut self, a: PyObject, b: PyObject) -> PyObject {
+    fn num_mul(&mut self, a: Py<PyAny>, b: Py<PyAny>) -> Py<PyAny> {
         match a.bind(self.py).mul(b.bind(self.py)) {
             Ok(v) => v.unbind(),
             Err(_) => self.py.None(),
         }
     }
-    fn num_div(&mut self, a: PyObject, b: PyObject) -> PyObject {
+    fn num_div(&mut self, a: Py<PyAny>, b: Py<PyAny>) -> Py<PyAny> {
         match a.bind(self.py).div(b.bind(self.py)) {
             Ok(v) => v.unbind(),
             Err(_) => self.py.None(),
         }
     }
-    fn num_neg(&mut self, a: PyObject) -> PyObject {
+    fn num_neg(&mut self, a: Py<PyAny>) -> Py<PyAny> {
         match a.bind(self.py).neg() {
             Ok(v) => v.unbind(),
             Err(_) => self.py.None(),
         }
     }
 
-    fn handle_list(&mut self, f: &str, l: i32, list: PyObject, item: PyObject) -> PyObject {
+    fn handle_list(&mut self, f: &str, l: i32, list: Py<PyAny>, item: Py<PyAny>) -> Py<PyAny> {
         self.call("handle_list", l, (f, l, list, item))
     }
 
-    fn account(&mut self, f: &str, l: i32, n: PyObject) -> PyObject {
+    fn account(&mut self, f: &str, l: i32, n: Py<PyAny>) -> Py<PyAny> {
         self.call("account", l, (f, l, n))
     }
-    fn amount(&mut self, f: &str, l: i32, n: PyObject, c: PyObject) -> PyObject {
+    fn amount(&mut self, f: &str, l: i32, n: Py<PyAny>, c: Py<PyAny>) -> Py<PyAny> {
         if !n.is_none(self.py) && !c.is_none(self.py) {
             let n_bound = n.bind(self.py);
             let is_missing = n_bound.is(&self.missing_obj);
@@ -230,46 +236,46 @@ impl<'py> BuilderTrait for PyBuilder<'py> {
         &mut self,
         f: &str,
         l: i32,
-        p: PyObject,
-        t: PyObject,
-        c: PyObject,
-    ) -> PyObject {
+        p: Py<PyAny>,
+        t: Py<PyAny>,
+        c: Py<PyAny>,
+    ) -> Py<PyAny> {
         self.call("compound_amount", l, (f, l, p, t, c))
     }
-    fn cost_merge(&mut self, f: &str, l: i32, m: PyObject) -> PyObject {
+    fn cost_merge(&mut self, f: &str, l: i32, m: Py<PyAny>) -> Py<PyAny> {
         self.call("cost_merge", l, (f, l, m))
     }
-    fn cost_spec(&mut self, f: &str, l: i32, c: PyObject, total: bool) -> PyObject {
+    fn cost_spec(&mut self, f: &str, l: i32, c: Py<PyAny>, total: bool) -> Py<PyAny> {
         self.call("cost_spec", l, (f, l, c, total))
     }
-    fn key_value(&mut self, f: &str, l: i32, k: PyObject, v: PyObject) -> PyObject {
+    fn key_value(&mut self, f: &str, l: i32, k: Py<PyAny>, v: Py<PyAny>) -> Py<PyAny> {
         self.call("key_value", l, (f, l, k, v))
     }
-    fn custom_value(&mut self, f: &str, l: i32, v: PyObject, d: PyObject) -> PyObject {
+    fn custom_value(&mut self, f: &str, l: i32, v: Py<PyAny>, d: Py<PyAny>) -> Py<PyAny> {
         self.call("custom_value", l, (f, l, v, d))
     }
-    fn tag_link_new(&mut self, f: &str, l: i32) -> PyObject {
+    fn tag_link_new(&mut self, f: &str, l: i32) -> Py<PyAny> {
         self.call("tag_link_new", l, (f, l))
     }
     #[allow(non_snake_case)]
-    fn tag_link_TAG(&mut self, f: &str, l: i32, tl: PyObject, t: PyObject) -> PyObject {
+    fn tag_link_TAG(&mut self, f: &str, l: i32, tl: Py<PyAny>, t: Py<PyAny>) -> Py<PyAny> {
         self.call("tag_link_TAG", l, (f, l, tl, t))
     }
     #[allow(non_snake_case)]
-    fn tag_link_LINK(&mut self, f: &str, l: i32, tl: PyObject, lk: PyObject) -> PyObject {
+    fn tag_link_LINK(&mut self, f: &str, l: i32, tl: Py<PyAny>, lk: Py<PyAny>) -> Py<PyAny> {
         self.call("tag_link_LINK", l, (f, l, tl, lk))
     }
     fn posting(
         &mut self,
         f: &str,
         l: i32,
-        account: PyObject,
-        units: PyObject,
-        cost: PyObject,
-        price: PyObject,
+        account: Py<PyAny>,
+        units: Py<PyAny>,
+        cost: Py<PyAny>,
+        price: Py<PyAny>,
         istotal: bool,
         flag: u8,
-    ) -> PyObject {
+    ) -> Py<PyAny> {
         if self.lexer_error_linenos.contains(&l) {
             self.pending_posting_corrupt = true;
         }
@@ -283,12 +289,12 @@ impl<'py> BuilderTrait for PyBuilder<'py> {
         &mut self,
         f: &str,
         l: i32,
-        d: PyObject,
+        d: Py<PyAny>,
         fl: u8,
-        s: PyObject,
-        tl: PyObject,
-        p: PyObject,
-    ) -> PyObject {
+        s: Py<PyAny>,
+        tl: Py<PyAny>,
+        p: Py<PyAny>,
+    ) -> Py<PyAny> {
         // Mirror bison's `declarations error` rule: if one of this
         // transaction's postings was corrupted by a lexer error (stray
         // token / invalid character on the posting line), drop the entire
@@ -308,12 +314,12 @@ impl<'py> BuilderTrait for PyBuilder<'py> {
         &mut self,
         f: &str,
         l: i32,
-        d: PyObject,
-        a: PyObject,
-        c: PyObject,
-        b: PyObject,
-        kv: PyObject,
-    ) -> PyObject {
+        d: Py<PyAny>,
+        a: Py<PyAny>,
+        c: Py<PyAny>,
+        b: Py<PyAny>,
+        kv: Py<PyAny>,
+    ) -> Py<PyAny> {
         let r = self.call("open", l, (f, l, d, a, c, b, kv));
         self.directive_failed = false;
         self.in_error_recovery = false;
@@ -323,10 +329,10 @@ impl<'py> BuilderTrait for PyBuilder<'py> {
         &mut self,
         f: &str,
         l: i32,
-        d: PyObject,
-        a: PyObject,
-        kv: PyObject,
-    ) -> PyObject {
+        d: Py<PyAny>,
+        a: Py<PyAny>,
+        kv: Py<PyAny>,
+    ) -> Py<PyAny> {
         let r = self.call("close", l, (f, l, d, a, kv));
         self.directive_failed = false;
         self.in_error_recovery = false;
@@ -336,10 +342,10 @@ impl<'py> BuilderTrait for PyBuilder<'py> {
         &mut self,
         f: &str,
         l: i32,
-        d: PyObject,
-        c: PyObject,
-        kv: PyObject,
-    ) -> PyObject {
+        d: Py<PyAny>,
+        c: Py<PyAny>,
+        kv: Py<PyAny>,
+    ) -> Py<PyAny> {
         let r = self.call("commodity", l, (f, l, d, c, kv));
         self.directive_failed = false;
         self.in_error_recovery = false;
@@ -349,11 +355,11 @@ impl<'py> BuilderTrait for PyBuilder<'py> {
         &mut self,
         f: &str,
         l: i32,
-        d: PyObject,
-        a: PyObject,
-        s: PyObject,
-        kv: PyObject,
-    ) -> PyObject {
+        d: Py<PyAny>,
+        a: Py<PyAny>,
+        s: Py<PyAny>,
+        kv: Py<PyAny>,
+    ) -> Py<PyAny> {
         let r = self.call("pad", l, (f, l, d, a, s, kv));
         self.directive_failed = false;
         self.in_error_recovery = false;
@@ -363,12 +369,12 @@ impl<'py> BuilderTrait for PyBuilder<'py> {
         &mut self,
         f: &str,
         l: i32,
-        d: PyObject,
-        a: PyObject,
-        am: PyObject,
-        t: PyObject,
-        kv: PyObject,
-    ) -> PyObject {
+        d: Py<PyAny>,
+        a: Py<PyAny>,
+        am: Py<PyAny>,
+        t: Py<PyAny>,
+        kv: Py<PyAny>,
+    ) -> Py<PyAny> {
         let r = self.call("balance", l, (f, l, d, a, am, t, kv));
         self.directive_failed = false;
         self.in_error_recovery = false;
@@ -378,11 +384,11 @@ impl<'py> BuilderTrait for PyBuilder<'py> {
         &mut self,
         f: &str,
         l: i32,
-        d: PyObject,
-        c: PyObject,
-        a: PyObject,
-        kv: PyObject,
-    ) -> PyObject {
+        d: Py<PyAny>,
+        c: Py<PyAny>,
+        a: Py<PyAny>,
+        kv: Py<PyAny>,
+    ) -> Py<PyAny> {
         let r = self.call("price", l, (f, l, d, c, a, kv));
         self.directive_failed = false;
         self.in_error_recovery = false;
@@ -392,11 +398,11 @@ impl<'py> BuilderTrait for PyBuilder<'py> {
         &mut self,
         f: &str,
         l: i32,
-        d: PyObject,
-        t: PyObject,
-        ds: PyObject,
-        kv: PyObject,
-    ) -> PyObject {
+        d: Py<PyAny>,
+        t: Py<PyAny>,
+        ds: Py<PyAny>,
+        kv: Py<PyAny>,
+    ) -> Py<PyAny> {
         let r = self.call("event", l, (f, l, d, t, ds, kv));
         self.directive_failed = false;
         self.in_error_recovery = false;
@@ -406,11 +412,11 @@ impl<'py> BuilderTrait for PyBuilder<'py> {
         &mut self,
         f: &str,
         l: i32,
-        d: PyObject,
-        n: PyObject,
-        q: PyObject,
-        kv: PyObject,
-    ) -> PyObject {
+        d: Py<PyAny>,
+        n: Py<PyAny>,
+        q: Py<PyAny>,
+        kv: Py<PyAny>,
+    ) -> Py<PyAny> {
         let r = self.call("query", l, (f, l, d, n, q, kv));
         self.directive_failed = false;
         self.in_error_recovery = false;
@@ -420,12 +426,12 @@ impl<'py> BuilderTrait for PyBuilder<'py> {
         &mut self,
         f: &str,
         l: i32,
-        d: PyObject,
-        a: PyObject,
-        c: PyObject,
-        tl: PyObject,
-        kv: PyObject,
-    ) -> PyObject {
+        d: Py<PyAny>,
+        a: Py<PyAny>,
+        c: Py<PyAny>,
+        tl: Py<PyAny>,
+        kv: Py<PyAny>,
+    ) -> Py<PyAny> {
         let r = self.call("note", l, (f, l, d, a, c, tl, kv));
         self.directive_failed = false;
         self.in_error_recovery = false;
@@ -435,12 +441,12 @@ impl<'py> BuilderTrait for PyBuilder<'py> {
         &mut self,
         f: &str,
         l: i32,
-        d: PyObject,
-        a: PyObject,
-        fn_: PyObject,
-        tl: PyObject,
-        kv: PyObject,
-    ) -> PyObject {
+        d: Py<PyAny>,
+        a: Py<PyAny>,
+        fn_: Py<PyAny>,
+        tl: Py<PyAny>,
+        kv: Py<PyAny>,
+    ) -> Py<PyAny> {
         let r = self.call("document", l, (f, l, d, a, fn_, tl, kv));
         self.directive_failed = false;
         self.in_error_recovery = false;
@@ -450,62 +456,62 @@ impl<'py> BuilderTrait for PyBuilder<'py> {
         &mut self,
         f: &str,
         l: i32,
-        d: PyObject,
-        dt: PyObject,
-        vs: PyObject,
-        kv: PyObject,
-    ) -> PyObject {
+        d: Py<PyAny>,
+        dt: Py<PyAny>,
+        vs: Py<PyAny>,
+        kv: Py<PyAny>,
+    ) -> Py<PyAny> {
         let r = self.call("custom", l, (f, l, d, dt, vs, kv));
         self.directive_failed = false;
         self.in_error_recovery = false;
         r
     }
-    fn option(&mut self, f: &str, l: i32, k: PyObject, v: PyObject) -> PyObject {
+    fn option(&mut self, f: &str, l: i32, k: Py<PyAny>, v: Py<PyAny>) -> Py<PyAny> {
         let r = self.call("option", l, (f, l, k, v));
         self.directive_failed = false;
         self.in_error_recovery = false;
         r
     }
-    fn include(&mut self, f: &str, l: i32, n: PyObject) -> PyObject {
+    fn include(&mut self, f: &str, l: i32, n: Py<PyAny>) -> Py<PyAny> {
         let r = self.call("include", l, (f, l, n));
         self.directive_failed = false;
         self.in_error_recovery = false;
         r
     }
-    fn plugin(&mut self, f: &str, l: i32, n: PyObject, c: PyObject) -> PyObject {
+    fn plugin(&mut self, f: &str, l: i32, n: Py<PyAny>, c: Py<PyAny>) -> Py<PyAny> {
         let r = self.call("plugin", l, (f, l, n, c));
         self.directive_failed = false;
         self.in_error_recovery = false;
         r
     }
-    fn pushtag(&mut self, f: &str, l: i32, t: PyObject) -> PyObject {
+    fn pushtag(&mut self, f: &str, l: i32, t: Py<PyAny>) -> Py<PyAny> {
         let r = self.call("pushtag", l, (f, l, t));
         self.directive_failed = false;
         self.in_error_recovery = false;
         r
     }
-    fn poptag(&mut self, f: &str, l: i32, t: PyObject) -> PyObject {
+    fn poptag(&mut self, f: &str, l: i32, t: Py<PyAny>) -> Py<PyAny> {
         let r = self.call("poptag", l, (f, l, t));
         self.directive_failed = false;
         self.in_error_recovery = false;
         r
     }
-    fn pushmeta(&mut self, f: &str, l: i32, k: PyObject) -> PyObject {
+    fn pushmeta(&mut self, f: &str, l: i32, k: Py<PyAny>) -> Py<PyAny> {
         let r = self.call("pushmeta", l, (f, l, k));
         self.directive_failed = false;
         self.in_error_recovery = false;
         r
     }
-    fn popmeta(&mut self, f: &str, l: i32, k: PyObject) -> PyObject {
+    fn popmeta(&mut self, f: &str, l: i32, k: Py<PyAny>) -> Py<PyAny> {
         let r = self.call("popmeta", l, (f, l, k));
         self.directive_failed = false;
         self.in_error_recovery = false;
         r
     }
-    fn pipe_deprecated_error(&mut self, f: &str, l: i32) -> PyObject {
+    fn pipe_deprecated_error(&mut self, f: &str, l: i32) -> Py<PyAny> {
         self.call("pipe_deprecated_error", l, (f, l))
     }
-    fn store_result(&mut self, f: &str, l: i32, e: PyObject) -> PyObject {
+    fn store_result(&mut self, f: &str, l: i32, e: Py<PyAny>) -> Py<PyAny> {
         self.call("store_result", l, (f, l, e))
     }
     fn build_grammar_error(&mut self, f: &str, l: i32, m: &str) {

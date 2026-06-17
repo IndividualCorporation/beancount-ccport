@@ -19,12 +19,12 @@ use beancount::parser::py_builder::PyBuilder;
 #[pyclass]
 struct Parser {
     /// Held to satisfy upstream's refcount expectations on `_parser.Parser`.
-    builder: PyObject,
+    builder: Py<PyAny>,
     /// Cached references to the most recent file and filename, mirroring the
     /// C parser's `self->file` and `self->filename` slots. The Python-side
     /// `TestReferenceCounting` tests assert specific refcounts on these.
-    last_file: std::sync::Mutex<Option<PyObject>>,
-    last_filename: std::sync::Mutex<Option<PyObject>>,
+    last_file: std::sync::Mutex<Option<Py<PyAny>>>,
+    last_filename: std::sync::Mutex<Option<Py<PyAny>>>,
     /// Most-recent parse-time Rust `DisplayContext` accumulator. Populated
     /// at end of `parse()` (M6 Group 8 — retires M3 deferred item #2). The
     /// Python builder's own dcontext is unchanged at the seam; this is a
@@ -38,7 +38,7 @@ struct Parser {
 impl Parser {
     #[new]
     #[pyo3(signature = (builder, debug=false))]
-    fn new(builder: PyObject, debug: bool) -> Self {
+    fn new(builder: Py<PyAny>, debug: bool) -> Self {
         Self {
             builder,
             last_file: std::sync::Mutex::new(None),
@@ -58,8 +58,8 @@ impl Parser {
     fn parse(
         &self,
         py: Python<'_>,
-        file: PyObject,
-        filename: Option<PyObject>,
+        file: Py<PyAny>,
+        filename: Option<Py<PyAny>>,
         lineno: i32,
     ) -> PyResult<()> {
         let fname = filename_for(py, &file, filename.as_ref());
@@ -160,7 +160,7 @@ impl Parser {
     /// recent `parse()` call as a Python `DisplayContext`. Returns `None`
     /// before any parse has run. Used by `test_dcontext_live_parse.py` to
     /// verify the parse-time accumulator (M6 Group 8).
-    fn _rust_dcontext(&self, py: Python<'_>) -> PyResult<PyObject> {
+    fn _rust_dcontext(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         match &*self.last_dcontext.lock().unwrap() {
             Some(dc) => beancount::parser::core_convert::display_context_to_py(py, dc),
             None => Ok(py.None()),
@@ -178,8 +178,8 @@ impl Parser {
     fn lex<'py>(
         slf: Py<Self>,
         py: Python<'py>,
-        file: PyObject,
-        filename: Option<PyObject>,
+        file: Py<PyAny>,
+        filename: Option<Py<PyAny>>,
         lineno: i32,
     ) -> PyResult<Py<LexIterator>> {
         let this = slf.borrow(py);
@@ -192,7 +192,7 @@ impl Parser {
         let builder_pyobj = this.builder.clone_ref(py);
         drop(this);
 
-        let tuples_list = PyList::empty_bound(py);
+        let tuples_list = PyList::empty(py);
         let s = match read_to_string_or_lexer_error(py, &file, &builder_pyobj, &fname, lineno) {
             Some(s) => s,
             None => {
@@ -216,18 +216,18 @@ impl Parser {
                 .call_method1("build_lexer_error", (fname.as_str(), *ln, msg.as_str()));
         }
 
-        let decimal_mod = py.import_bound("decimal")?;
+        let decimal_mod = py.import("decimal")?;
         let decimal_type = decimal_mod.getattr("Decimal")?;
-        let datetime_mod = py.import_bound("datetime")?;
+        let datetime_mod = py.import("datetime")?;
         let date_type = datetime_mod.getattr("date")?;
 
         for t in tuples {
-            let name = PyString::new_bound(py, t.name).into_any();
+            let name = PyString::new(py, t.name).into_any();
             let ln = t.lineno;
-            let raw = PyBytes::new_bound(py, &t.raw).into_any();
+            let raw = PyBytes::new(py, &t.raw).into_any();
             let value: Bound<'py, PyAny> = match t.value {
                 LexValue::None => py.None().into_bound(py),
-                LexValue::String(s) => PyString::new_bound(py, &s).into_any(),
+                LexValue::String(s) => PyString::new(py, &s).into_any(),
                 LexValue::Number(d) => decimal_type.call1((d.to_string(),))?,
                 LexValue::Date(d) => {
                     date_type.call1((
@@ -237,7 +237,7 @@ impl Parser {
                     ))?
                 }
             };
-            let tup = PyTuple::new_bound(py, [name, ln.into_py(py).into_bound(py), raw, value]);
+            let tup = PyTuple::new(py, [name, ln.into_pyobject(py).unwrap().into_any(), raw, value])?;
             tuples_list.append(tup)?;
         }
         Py::new(
@@ -269,7 +269,7 @@ impl LexIterator {
         slf
     }
 
-    fn __next__(&self, py: Python<'_>) -> Option<PyObject> {
+    fn __next__(&self, py: Python<'_>) -> Option<Py<PyAny>> {
         let mut i = self.index.lock().unwrap();
         let list = self.tuples.bind(py);
         if *i >= list.len() {
@@ -288,9 +288,9 @@ impl LexIterator {
 /// string conversion). Returns `None` if neither is available.
 fn filename_pyobj(
     py: Python<'_>,
-    file: &PyObject,
-    override_name: Option<&PyObject>,
-) -> Option<PyObject> {
+    file: &Py<PyAny>,
+    override_name: Option<&Py<PyAny>>,
+) -> Option<Py<PyAny>> {
     if let Some(n) = override_name {
         let nb = n.bind(py);
         if !nb.is_none() {
@@ -302,18 +302,18 @@ fn filename_pyobj(
 
 /// Write the original Python filename object into `builder.options["filename"]`.
 /// Mirrors upstream's `store_result` (`grammar.py:251`), which sets the slot to
-/// the PyObject passed by the C parser rather than a freshly-allocated PyString.
+/// the Py<PyAny> passed by the C parser rather than a freshly-allocated PyString.
 /// `TestReferenceCounting::test_parser_parse` checks that the dict holds the
 /// same object as `name`, so identity (not just equality) matters here.
-fn set_options_filename(py: Python<'_>, builder: &PyObject, fname: &PyObject) -> PyResult<()> {
+fn set_options_filename(py: Python<'_>, builder: &Py<PyAny>, fname: &Py<PyAny>) -> PyResult<()> {
     let bb = builder.bind(py);
     let options = bb.getattr("options")?;
-    let dict = options.downcast::<PyDict>()?;
+    let dict = options.cast::<PyDict>()?;
     dict.set_item("filename", fname.bind(py))?;
     Ok(())
 }
 
-fn filename_for(py: Python<'_>, file: &PyObject, override_name: Option<&PyObject>) -> String {
+fn filename_for(py: Python<'_>, file: &Py<PyAny>, override_name: Option<&Py<PyAny>>) -> String {
     if let Some(n) = override_name {
         let nb = n.bind(py);
         if nb.is_none() {
@@ -338,8 +338,8 @@ fn filename_for(py: Python<'_>, file: &PyObject, override_name: Option<&PyObject
 /// upstream's "decode errors are reported, not raised" behavior.
 fn read_to_string_or_lexer_error(
     py: Python<'_>,
-    file: &PyObject,
-    builder: &PyObject,
+    file: &Py<PyAny>,
+    builder: &Py<PyAny>,
     filename: &str,
     lineno: i32,
 ) -> Option<String> {
@@ -348,7 +348,7 @@ fn read_to_string_or_lexer_error(
         Err(_) => return None,
     };
     let buf_bound = buf.bind(py);
-    if let Ok(b) = buf_bound.downcast::<PyBytes>() {
+    if let Ok(b) = buf_bound.cast::<PyBytes>() {
         match std::str::from_utf8(b.as_bytes()) {
             Ok(s) => Some(s.to_owned()),
             Err(e) => {
@@ -363,7 +363,7 @@ fn read_to_string_or_lexer_error(
                 None
             }
         }
-    } else if let Ok(py_s) = buf_bound.downcast::<PyString>() {
+    } else if let Ok(py_s) = buf_bound.cast::<PyString>() {
         Some(py_s.to_cow().ok()?.into_owned())
     } else {
         let _ = builder.bind(py).call_method1(
@@ -403,61 +403,61 @@ fn bad_date_message(raw: &str) -> String {
 use beancount::parser::booking_convert as bc;
 
 #[pyfunction]
-fn _test_decimal_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_decimal_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let d = bc::py_decimal_to_decimal(py, &x)?;
     bc::decimal_to_py_decimal(py, d)
 }
 
 #[pyfunction]
-fn _test_missing_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_missing_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let n = bc::py_to_number(py, &x)?;
     bc::number_to_py(py, n)
 }
 
 #[pyfunction]
-fn _test_date_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_date_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let nd = bc::py_date_to_naive(py, &x)?;
     bc::naive_to_py_date(py, nd)
 }
 
 #[pyfunction]
-fn _test_amount_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_amount_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let a = bc::py_to_amount(py, &x)?;
     bc::amount_to_py(py, &a)
 }
 
 #[pyfunction]
-fn _test_cost_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_cost_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let c = bc::py_to_cost(py, &x)?;
     bc::cost_to_py(py, &c)
 }
 
 #[pyfunction]
-fn _test_costspec_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_costspec_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let cs = bc::py_to_costspec(py, &x)?;
     bc::costspec_to_py(py, &cs)
 }
 
 #[pyfunction]
-fn _test_position_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_position_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let p = bc::py_to_position(py, &x)?;
     bc::position_to_py(py, &p)
 }
 
 #[pyfunction]
-fn _test_posting_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_posting_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let p = bc::py_to_posting(py, &x)?;
     bc::posting_to_py(py, &p)
 }
 
 #[pyfunction]
-fn _test_inventory_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_inventory_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let inv = bc::py_to_inventory(py, &x)?;
     bc::inventory_to_py(py, &inv)
 }
 
 #[pyfunction]
-fn _test_booking_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_booking_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let b = bc::py_to_booking(py, &x)?;
     bc::booking_to_py(py, b)
 }
@@ -470,123 +470,123 @@ fn _test_booking_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
 use beancount::parser::core_convert as cc;
 
 #[pyfunction]
-fn _test_meta_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_meta_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let m = cc::py_to_meta(py, x.bind(py))?;
     cc::meta_to_py(py, &m)
 }
 
 #[pyfunction]
-fn _test_open_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_open_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let o = cc::py_to_open(py, x.bind(py))?;
     cc::open_to_py(py, &o)
 }
 
 #[pyfunction]
-fn _test_close_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_close_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let c = cc::py_to_close(py, x.bind(py))?;
     cc::close_to_py(py, &c)
 }
 
 #[pyfunction]
-fn _test_commodity_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_commodity_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let c = cc::py_to_commodity(py, x.bind(py))?;
     cc::commodity_to_py(py, &c)
 }
 
 #[pyfunction]
-fn _test_pad_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_pad_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let p = cc::py_to_pad(py, x.bind(py))?;
     cc::pad_to_py(py, &p)
 }
 
 #[pyfunction]
-fn _test_balance_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_balance_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let b = cc::py_to_balance(py, x.bind(py))?;
     cc::balance_to_py(py, &b)
 }
 
 #[pyfunction]
-fn _test_note_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_note_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let n = cc::py_to_note(py, x.bind(py))?;
     cc::note_to_py(py, &n)
 }
 
 #[pyfunction]
-fn _test_event_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_event_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let e = cc::py_to_event(py, x.bind(py))?;
     cc::event_to_py(py, &e)
 }
 
 #[pyfunction]
-fn _test_query_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_query_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let q = cc::py_to_query(py, x.bind(py))?;
     cc::query_to_py(py, &q)
 }
 
 #[pyfunction]
-fn _test_price_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_price_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let p = cc::py_to_price(py, x.bind(py))?;
     cc::price_to_py(py, &p)
 }
 
 #[pyfunction]
-fn _test_document_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_document_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let d = cc::py_to_document(py, x.bind(py))?;
     cc::document_to_py(py, &d)
 }
 
 #[pyfunction]
-fn _test_custom_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_custom_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let c = cc::py_to_custom(py, x.bind(py))?;
     cc::custom_to_py(py, &c)
 }
 
 #[pyfunction]
-fn _test_posting_data_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_posting_data_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let p = cc::py_to_posting_data(py, x.bind(py))?;
     cc::posting_data_to_py(py, &p)
 }
 
 #[pyfunction]
-fn _test_transaction_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_transaction_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let t = cc::py_to_transaction(py, x.bind(py))?;
     cc::transaction_to_py(py, &t)
 }
 
 #[pyfunction]
-fn _test_directive_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_directive_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let d = cc::py_to_directive(py, x.bind(py))?;
     cc::directive_to_py(py, &d)
 }
 
 #[pyfunction]
-fn _test_directive_list_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
-    let list: &Bound<'_, pyo3::types::PyList> = x.bind(py).downcast()?;
+fn _test_directive_list_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
+    let list: &Bound<'_, pyo3::types::PyList> = x.bind(py).cast()?;
     let ds = cc::py_to_directive_list(py, list)?;
     cc::directive_list_to_py(py, &ds)
 }
 
 #[pyfunction]
-fn _test_account_types_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_account_types_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let a = cc::py_to_account_types(py, x.bind(py))?;
     cc::account_types_to_py(py, &a)
 }
 
 #[pyfunction]
-fn _test_price_map_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_price_map_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let pm = cc::py_to_price_map(py, x.bind(py))?;
     cc::price_map_to_py(py, &pm)
 }
 
 #[pyfunction]
-fn _test_display_context_roundtrip(py: Python<'_>, x: PyObject) -> PyResult<PyObject> {
+fn _test_display_context_roundtrip(py: Python<'_>, x: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let dc = cc::py_to_display_context(py, x.bind(py))?;
     cc::display_context_to_py(py, &dc)
 }
 
 #[pyfunction]
 #[pyo3(signature = (x, exclude_meta=false))]
-fn _test_hash_entry(py: Python<'_>, x: PyObject, exclude_meta: bool) -> PyResult<String> {
+fn _test_hash_entry(py: Python<'_>, x: Py<PyAny>, exclude_meta: bool) -> PyResult<String> {
     let d = cc::py_to_directive(py, x.bind(py))?;
     Ok(beancount::core::compare::hash_entry(&d, exclude_meta))
 }
@@ -602,10 +602,10 @@ fn _test_hash_entry(py: Python<'_>, x: PyObject, exclude_meta: bool) -> PyResult
 #[pyo3(signature = (entries, options_map, initial_balances=None))]
 fn book(
     py: Python<'_>,
-    entries: PyObject,
-    options_map: PyObject,
-    initial_balances: Option<PyObject>,
-) -> PyResult<(PyObject, PyObject)> {
+    entries: Py<PyAny>,
+    options_map: Py<PyAny>,
+    initial_balances: Option<Py<PyAny>>,
+) -> PyResult<(Py<PyAny>, Py<PyAny>)> {
     use beancount::parser::booking as rs_booking;
     use beancount::parser::booking_convert as bc;
     use beancount::parser::booking_full::BookingTransaction;
@@ -660,10 +660,10 @@ fn resolve_error_class<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     match error_kind {
         Some(qualified) => match qualified.rsplit_once('.') {
-            Some((module, class)) => Ok(py.import_bound(module)?.getattr(class)?),
-            None => Ok(py.import_bound("beancount.loader")?.getattr("LoadError")?),
+            Some((module, class)) => Ok(py.import(module)?.getattr(class)?),
+            None => Ok(py.import("beancount.loader")?.getattr("LoadError")?),
         },
-        None => Ok(py.import_bound("beancount.loader")?.getattr("LoadError")?),
+        None => Ok(py.import("beancount.loader")?.getattr("LoadError")?),
     }
 }
 
@@ -677,11 +677,11 @@ fn resolve_error_class<'py>(
 fn load_error_to_py(
     py: Python<'_>,
     err: &LoadError,
-    entry_obj: Option<PyObject>,
-) -> PyResult<PyObject> {
+    entry_obj: Option<Py<PyAny>>,
+) -> PyResult<Py<PyAny>> {
     let ctor = resolve_error_class(py, &err.error_kind)?;
     let source = cc::meta_to_py(py, &err.source)?;
-    let entry: PyObject = match entry_obj {
+    let entry: Py<PyAny> = match entry_obj {
         Some(o) => o,
         None => match &err.entry {
             Some(d) => cc::directive_to_py(py, d)?,
@@ -707,7 +707,7 @@ fn py_to_load_error(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<LoadErro
             // legitimately set `error.entry` to a list of directives. The
             // Rust-side `LoadError.entry` is `Option<Directive>`, so collapse
             // a list to its first element.
-            if let Ok(list) = e.downcast::<pyo3::types::PyList>() {
+            if let Ok(list) = e.cast::<pyo3::types::PyList>() {
                 if list.is_empty() {
                     None
                 } else {
@@ -751,15 +751,15 @@ fn _set_plugin_registry_disabled(name: &str, disabled: bool) {
 #[pyo3(signature = (sources, log_timings=None, extra_validations=None, encoding=None))]
 fn _load(
     py: Python<'_>,
-    sources: PyObject,
-    log_timings: Option<PyObject>,
-    extra_validations: Option<PyObject>,
-    encoding: Option<PyObject>,
-) -> PyResult<(PyObject, PyObject, PyObject)> {
+    sources: Py<PyAny>,
+    log_timings: Option<Py<PyAny>>,
+    extra_validations: Option<Py<PyAny>>,
+    encoding: Option<Py<PyAny>>,
+) -> PyResult<(Py<PyAny>, Py<PyAny>, Py<PyAny>)> {
     let _ = (log_timings, extra_validations);
 
     // Convert the Python `sources` list of `(str, bool)` tuples to Rust.
-    let sources_list = sources.bind(py).downcast::<PyList>()?;
+    let sources_list = sources.bind(py).cast::<PyList>()?;
     let mut rs_sources: Vec<(String, bool)> = Vec::new();
     for item in sources_list.iter() {
         let source: String = item.get_item(0)?.extract()?;
@@ -774,13 +774,13 @@ fn _load(
     // The top-level Python options dict — captured during the parse step so the
     // loader's mutated keys can be written back into it (preserving the ~70
     // option keys the Rust `OptionsMap` does not model).
-    let top_options: std::cell::RefCell<Option<PyObject>> = std::cell::RefCell::new(None);
+    let top_options: std::cell::RefCell<Option<Py<PyAny>>> = std::cell::RefCell::new(None);
 
     // `parse_fn`: call *up* into the Python parser, convert the result.
     // Mirrors upstream `_parse_recursive`: an encrypted include (`.asc`/`.gpg`)
     // is decrypted via `encryption.read_encrypted_file` and parsed as a string.
-    let parser_mod = py.import_bound("beancount.parser.parser")?;
-    let encryption_mod = py.import_bound("beancount.utils.encryption")?;
+    let parser_mod = py.import("beancount.parser.parser")?;
+    let encryption_mod = py.import("beancount.utils.encryption")?;
     let parse_fn = |source: &str, is_file: bool| -> loader::ParseResult {
         // If the file is encrypted, read+decrypt it and parse as a string,
         // passing the original filename so directive `meta["filename"]` still
@@ -804,7 +804,7 @@ fn _load(
         };
         let source = source_owned.as_str();
         let result = if is_file {
-            let kwargs = pyo3::types::PyDict::new_bound(py);
+            let kwargs = pyo3::types::PyDict::new(py);
             if let Some(enc) = &encoding_str {
                 let _ = kwargs.set_item("encoding", enc);
             }
@@ -818,11 +818,11 @@ fn _load(
             Ok(triple) => {
                 let parse_one = || -> PyResult<loader::ParseResult> {
                     let entries_obj = triple.get_item(0)?;
-                    let entries_list = entries_obj.downcast::<PyList>()?;
+                    let entries_list = entries_obj.cast::<PyList>()?;
                     let entries = cc::py_to_directive_list(py, entries_list)?;
                     let errors_obj = triple.get_item(1)?;
                     let mut errors: Vec<LoadError> = Vec::new();
-                    for e in errors_obj.downcast::<PyList>()?.iter() {
+                    for e in errors_obj.cast::<PyList>()?.iter() {
                         errors.push(py_to_load_error(py, &e)?);
                     }
                     let options_obj = triple.get_item(2)?;
@@ -866,7 +866,7 @@ fn _load(
     // `book_fn`: round-trip the directive stream to Python, call
     // `beancount.parser.booking.book` (monkey-patched to Rust's booker by the
     // M2 bootstrap), convert the result back.
-    let booking_mod = py.import_bound("beancount.parser.booking")?;
+    let booking_mod = py.import("beancount.parser.booking")?;
     let book_fn = |entries: Vec<Directive>,
                    options: &OptionsMap|
      -> (Vec<Directive>, Vec<LoadError>) {
@@ -878,9 +878,9 @@ fn _load(
             };
             let result = booking_mod.call_method1("book", (py_entries, py_options))?;
             let booked_obj = result.get_item(0)?;
-            let booked = cc::py_to_directive_list(py, booked_obj.downcast::<PyList>()?)?;
+            let booked = cc::py_to_directive_list(py, booked_obj.cast::<PyList>()?)?;
             let mut errors: Vec<LoadError> = Vec::new();
-            for e in result.get_item(1)?.downcast::<PyList>()?.iter() {
+            for e in result.get_item(1)?.cast::<PyList>()?.iter() {
                 errors.push(py_to_load_error(py, &e)?);
             }
             Ok((booked, errors))
@@ -901,7 +901,7 @@ fn _load(
 
     // `user_plugin_fn`: import the plugin module and run its `__plugins__`
     // functions in Python, round-tripping the directive stream.
-    let importlib = py.import_bound("importlib")?;
+    let importlib = py.import("importlib")?;
     let user_plugin_fn = |plugin_name: &str,
                           plugin_config: Option<&str>,
                           entries: Vec<Directive>,
@@ -916,7 +916,7 @@ fn _load(
             // and dispatch to the new name. `loader.RENAMED_MODULES` is read at
             // runtime (the Python dict, which tests patch).
             let renamed: Option<String> = {
-                let loader_mod = py.import_bound("beancount.loader")?;
+                let loader_mod = py.import("beancount.loader")?;
                 let map = loader_mod.getattr("RENAMED_MODULES")?;
                 map.get_item(plugin_name)
                     .ok()
@@ -925,7 +925,7 @@ fn _load(
             };
             let plugin_name: &str = match &renamed {
                 Some(new_name) => {
-                    let warnings = py.import_bound("warnings")?;
+                    let warnings = py.import("warnings")?;
                     warnings.call_method1(
                         "warn",
                         (format!(
@@ -955,10 +955,10 @@ fn _load(
             if !module.hasattr("__plugins__")? {
                 return Ok((entries, Vec::new()));
             }
-            let mut py_entries: PyObject = cc::directive_list_to_py(py, &entries)?;
+            let mut py_entries: Py<PyAny> = cc::directive_list_to_py(py, &entries)?;
             let mut errors: Vec<LoadError> = Vec::new();
             let plugins_attr = module.getattr("__plugins__")?;
-            for fname in plugins_attr.iter()? {
+            for fname in plugins_attr.try_iter()? {
                 let fname = fname?;
                 let callback = if let Ok(name) = fname.extract::<String>() {
                     module.getattr(name.as_str())?
@@ -974,14 +974,14 @@ fn _load(
                 // via PySequence so the next callback and the final
                 // `py_to_directive_list` always see a list.
                 let ret0 = res.get_item(0)?;
-                let as_seq = ret0.downcast::<pyo3::types::PySequence>()?;
+                let as_seq = ret0.cast::<pyo3::types::PySequence>()?;
                 py_entries = as_seq.to_list()?.into_any().unbind();
-                for e in res.get_item(1)?.iter()? {
+                for e in res.get_item(1)?.try_iter()? {
                     errors.push(py_to_load_error(py, &e?)?);
                 }
             }
             let entries_bound = py_entries.bind(py);
-            let out = cc::py_to_directive_list(py, entries_bound.downcast::<PyList>()?)?;
+            let out = cc::py_to_directive_list(py, entries_bound.cast::<PyList>()?)?;
             Ok((out, errors))
         };
         match run() {
@@ -1006,13 +1006,13 @@ fn _load(
                         parse_errors: Vec<LoadError>,
                         options: &OptionsMap|
      -> (Vec<Directive>, Vec<LoadError>) {
-        let saved_path: Option<PyObject> = (|| -> PyResult<Option<PyObject>> {
+        let saved_path: Option<Py<PyAny>> = (|| -> PyResult<Option<Py<PyAny>>> {
             if options.pythonpath.is_empty() {
                 return Ok(None);
             }
-            let sys = py.import_bound("sys")?;
+            let sys = py.import("sys")?;
             let path = sys.getattr("path")?;
-            let path_list = path.downcast::<PyList>()?;
+            let path_list = path.cast::<PyList>()?;
             let saved = path_list.call_method0("copy")?;
             for (i, entry) in options.pythonpath.iter().enumerate() {
                 path_list.call_method1("insert", (i, entry.clone()))?;
@@ -1024,7 +1024,7 @@ fn _load(
             loader::run_transformations(entries, parse_errors, options, &user_plugin_fn);
         if let Some(saved) = saved_path {
             let _ = (|| -> PyResult<()> {
-                let sys = py.import_bound("sys")?;
+                let sys = py.import("sys")?;
                 sys.setattr("path", saved.bind(py))?;
                 Ok(())
             })();
@@ -1042,10 +1042,10 @@ fn _load(
     // stream (the Python directives flow through unchanged). The Rust loader
     // re-materializes a fresh directive list, so re-link each error's `entry`
     // to the structurally-equal object already in `py_entries` by index.
-    let py_errors = PyList::empty_bound(py);
-    let py_entries_bound = py_entries.bind(py).downcast::<PyList>()?;
+    let py_errors = PyList::empty(py);
+    let py_entries_bound = py_entries.bind(py).cast::<PyList>()?;
     for err in &errors {
-        let entry_obj: Option<PyObject> = match &err.entry {
+        let entry_obj: Option<Py<PyAny>> = match &err.entry {
             Some(d) => entries
                 .iter()
                 .position(|e| e == d)
@@ -1059,14 +1059,14 @@ fn _load(
     // Write the loader-mutated keys back into the top-level Python options dict
     // (preserving the keys the Rust `OptionsMap` does not model). If no source
     // produced an options dict (empty input), build a minimal one.
-    let py_options: PyObject = match &*top_options.borrow() {
+    let py_options: Py<PyAny> = match &*top_options.borrow() {
         Some(o) => {
-            let dict = o.bind(py).downcast::<pyo3::types::PyDict>()?.clone();
+            let dict = o.bind(py).cast::<pyo3::types::PyDict>()?.clone();
             cc::write_options_map_to_py(py, &dict, &options_map)?;
             dict.unbind().into()
         }
         None => {
-            let dict = pyo3::types::PyDict::new_bound(py);
+            let dict = pyo3::types::PyDict::new(py);
             cc::write_options_map_to_py(py, &dict, &options_map)?;
             dict.unbind().into()
         }
@@ -1087,11 +1087,11 @@ fn _load(
 #[pyo3(signature = (entries, dcontext=None))]
 fn _print_entries(
     py: Python<'_>,
-    entries: PyObject,
-    dcontext: Option<PyObject>,
+    entries: Py<PyAny>,
+    dcontext: Option<Py<PyAny>>,
 ) -> PyResult<String> {
     let entries_bound = entries.bind(py);
-    let entries_list = entries_bound.downcast::<PyList>()?;
+    let entries_list = entries_bound.cast::<PyList>()?;
     let directives = cc::py_to_directive_list(py, entries_list)?;
     let dctx = match dcontext {
         Some(obj) if !obj.is_none(py) => Some(cc::py_to_display_context(py, obj.bind(py))?),
@@ -1120,16 +1120,16 @@ fn _print_entries(
 // ---------------------------------------------------------------------------
 
 #[pyfunction]
-fn _realize(py: Python<'_>, entries: PyObject) -> PyResult<PyObject> {
+fn _realize(py: Python<'_>, entries: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let entries_bound = entries.bind(py);
-    let entries_list = entries_bound.downcast::<PyList>()?;
+    let entries_list = entries_bound.cast::<PyList>()?;
     let directives = cc::py_to_directive_list(py, entries_list)?;
     let root = beancount::core::realization::realize(&directives, &[], true);
     cc::realaccount_to_py(py, &root, &directives)
 }
 
 #[pyfunction]
-fn _realize_dump(py: Python<'_>, root: PyObject) -> PyResult<PyObject> {
+fn _realize_dump(py: Python<'_>, root: Py<PyAny>) -> PyResult<Py<PyAny>> {
     let root_bound = root.bind(py);
     let (ra, _entries) = cc::py_to_realaccount(py, root_bound)?;
     let lines = beancount::core::realization::dump(&ra);
@@ -1145,11 +1145,11 @@ fn _realize_dump(py: Python<'_>, root: PyObject) -> PyResult<PyObject> {
 // ---------------------------------------------------------------------------
 
 #[pyfunction]
-fn check_parser_source_files(py: Python<'_>) -> PyResult<(String, PyObject)> {
+fn check_parser_source_files(py: Python<'_>) -> PyResult<(String, Py<PyAny>)> {
     let info = beancount::parser::hashsrc::check_parser_source_files();
-    let dict = PyDict::new_bound(py);
+    let dict = PyDict::new(py);
     for (name, bytes) in info.sources {
-        dict.set_item(name, PyBytes::new_bound(py, &bytes))?;
+        dict.set_item(name, PyBytes::new(py, &bytes))?;
     }
     Ok((info.combined_md5_hex, dict.unbind().into()))
 }
