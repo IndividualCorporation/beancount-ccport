@@ -92,15 +92,15 @@ pub fn py_to_meta(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Meta> {
             MetaValue::Str(s)
         } else if v.hasattr("number")? && v.hasattr("currency")? {
             // Amount NamedTuple.
-            let pv: PyObject = v.clone().into();
+            let pv: Py<PyAny> = v.clone().into();
             MetaValue::Amount(py_to_amount(py, &pv)?)
         } else if v.hasattr("as_tuple")? {
             // decimal.Decimal.
-            let pv: PyObject = v.clone().into();
+            let pv: Py<PyAny> = v.clone().into();
             MetaValue::Decimal(py_decimal_to_decimal(py, &pv)?)
         } else if v.hasattr("isoformat")? {
             // datetime.date.
-            let pv: PyObject = v.clone().into();
+            let pv: Py<PyAny> = v.clone().into();
             MetaValue::Date(py_date_to_naive(py, &pv)?)
         } else {
             // Escape hatch for values the enum doesn't model precisely (e.g.
@@ -118,10 +118,10 @@ pub fn py_to_meta(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Meta> {
 /// Inverse of `py_to_meta`. Re-emits a Python `dict`. Insertion order follows
 /// Rust `HashMap` iteration order; downstream hashing sorts keys, so this is
 /// safe for the round-trip differential.
-pub fn meta_to_py(py: Python<'_>, m: &Meta) -> PyResult<PyObject> {
+pub fn meta_to_py(py: Python<'_>, m: &Meta) -> PyResult<Py<PyAny>> {
     let dict = PyDict::new_bound(py);
     for (k, v) in m {
-        let pv: PyObject = match v {
+        let pv: Py<PyAny> = match v {
             MetaValue::Str(s) => s.clone().into_py(py),
             MetaValue::Int(n) => n.into_py(py),
             MetaValue::Decimal(d) => decimal_to_py_decimal(py, *d)?,
@@ -179,7 +179,7 @@ fn py_to_strset(obj: &Bound<'_, PyAny>) -> PyResult<BTreeSet<String>> {
 }
 
 /// Build a Python `frozenset` from a `BTreeSet<String>`.
-fn strset_to_py(py: Python<'_>, set: &BTreeSet<String>) -> PyResult<PyObject> {
+fn strset_to_py(py: Python<'_>, set: &BTreeSet<String>) -> PyResult<Py<PyAny>> {
     let list = PyList::new_bound(py, set.iter());
     Ok(py
         .get_type_bound::<pyo3::types::PyFrozenSet>()
@@ -187,7 +187,7 @@ fn strset_to_py(py: Python<'_>, set: &BTreeSet<String>) -> PyResult<PyObject> {
         .into())
 }
 
-fn opt_strset_to_py(py: Python<'_>, set: &Option<BTreeSet<String>>) -> PyResult<PyObject> {
+fn opt_strset_to_py(py: Python<'_>, set: &Option<BTreeSet<String>>) -> PyResult<Py<PyAny>> {
     match set {
         Some(s) => strset_to_py(py, s),
         None => Ok(py.None()),
@@ -203,7 +203,7 @@ fn py_to_opt_flag(obj: &Bound<'_, PyAny>) -> PyResult<Option<char>> {
     Ok(s.chars().next())
 }
 
-fn opt_flag_to_py(py: Python<'_>, flag: Option<char>) -> PyObject {
+fn opt_flag_to_py(py: Python<'_>, flag: Option<char>) -> Py<PyAny> {
     match flag {
         Some(c) => c.to_string().into_py(py),
         None => py.None(),
@@ -238,13 +238,13 @@ pub fn py_to_open(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Open> {
     })
 }
 
-pub fn open_to_py(py: Python<'_>, o: &Open) -> PyResult<PyObject> {
+pub fn open_to_py(py: Python<'_>, o: &Open) -> PyResult<Py<PyAny>> {
     let ty = open_type(py).bind(py);
-    let currencies: PyObject = match &o.currencies {
+    let currencies: Py<PyAny> = match &o.currencies {
         Some(v) => v.clone().into_py(py),
         None => py.None(),
     };
-    let booking: PyObject = match o.booking {
+    let booking: Py<PyAny> = match o.booking {
         Some(b) => crate::parser::booking_convert::booking_to_py(py, b)?,
         None => py.None(),
     };
@@ -266,7 +266,7 @@ pub fn py_to_close(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Close> {
     })
 }
 
-pub fn close_to_py(py: Python<'_>, c: &Close) -> PyResult<PyObject> {
+pub fn close_to_py(py: Python<'_>, c: &Close) -> PyResult<Py<PyAny>> {
     let ty = close_type(py).bind(py);
     let args = (
         meta_to_py(py, &c.meta)?,
@@ -284,7 +284,7 @@ pub fn py_to_commodity(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Commo
     })
 }
 
-pub fn commodity_to_py(py: Python<'_>, c: &Commodity) -> PyResult<PyObject> {
+pub fn commodity_to_py(py: Python<'_>, c: &Commodity) -> PyResult<Py<PyAny>> {
     let ty = commodity_type(py).bind(py);
     let args = (
         meta_to_py(py, &c.meta)?,
@@ -303,7 +303,7 @@ pub fn py_to_pad(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Pad> {
     })
 }
 
-pub fn pad_to_py(py: Python<'_>, p: &Pad) -> PyResult<PyObject> {
+pub fn pad_to_py(py: Python<'_>, p: &Pad) -> PyResult<Py<PyAny>> {
     let ty = pad_type(py).bind(py);
     let args = (
         meta_to_py(py, &p.meta)?,
@@ -341,13 +341,13 @@ pub fn py_to_balance(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Balance
     })
 }
 
-pub fn balance_to_py(py: Python<'_>, b: &Balance) -> PyResult<PyObject> {
+pub fn balance_to_py(py: Python<'_>, b: &Balance) -> PyResult<Py<PyAny>> {
     let ty = balance_type(py).bind(py);
-    let tolerance: PyObject = match b.tolerance {
+    let tolerance: Py<PyAny> = match b.tolerance {
         Some(d) => decimal_to_py_decimal(py, d)?,
         None => py.None(),
     };
-    let diff_amount: PyObject = match &b.diff_amount {
+    let diff_amount: Py<PyAny> = match &b.diff_amount {
         Some(a) => amount_to_py(py, a)?,
         None => py.None(),
     };
@@ -377,7 +377,7 @@ pub fn py_to_note(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Note> {
     })
 }
 
-pub fn note_to_py(py: Python<'_>, n: &Note) -> PyResult<PyObject> {
+pub fn note_to_py(py: Python<'_>, n: &Note) -> PyResult<Py<PyAny>> {
     let ty = note_type(py).bind(py);
     let args = (
         meta_to_py(py, &n.meta)?,
@@ -399,7 +399,7 @@ pub fn py_to_event(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Event> {
     })
 }
 
-pub fn event_to_py(py: Python<'_>, e: &Event) -> PyResult<PyObject> {
+pub fn event_to_py(py: Python<'_>, e: &Event) -> PyResult<Py<PyAny>> {
     let ty = event_type(py).bind(py);
     let args = (
         meta_to_py(py, &e.meta)?,
@@ -419,7 +419,7 @@ pub fn py_to_query(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Query> {
     })
 }
 
-pub fn query_to_py(py: Python<'_>, q: &Query) -> PyResult<PyObject> {
+pub fn query_to_py(py: Python<'_>, q: &Query) -> PyResult<Py<PyAny>> {
     let ty = query_type(py).bind(py);
     let args = (
         meta_to_py(py, &q.meta)?,
@@ -439,7 +439,7 @@ pub fn py_to_price(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Price> {
     })
 }
 
-pub fn price_to_py(py: Python<'_>, p: &Price) -> PyResult<PyObject> {
+pub fn price_to_py(py: Python<'_>, p: &Price) -> PyResult<Py<PyAny>> {
     let ty = price_type(py).bind(py);
     let args = (
         meta_to_py(py, &p.meta)?,
@@ -461,7 +461,7 @@ pub fn py_to_document(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Docume
     })
 }
 
-pub fn document_to_py(py: Python<'_>, d: &Document) -> PyResult<PyObject> {
+pub fn document_to_py(py: Python<'_>, d: &Document) -> PyResult<Py<PyAny>> {
     let ty = document_type(py).bind(py);
     let args = (
         meta_to_py(py, &d.meta)?,
@@ -498,15 +498,15 @@ fn py_to_custom_value(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Custom
         return Ok(CustomValue::Bool(b));
     }
     if value.hasattr("number")? && value.hasattr("currency")? {
-        let pv: PyObject = value.into();
+        let pv: Py<PyAny> = value.into();
         return Ok(CustomValue::Amount(py_to_amount(py, &pv)?));
     }
     if value.hasattr("as_tuple")? {
-        let pv: PyObject = value.into();
+        let pv: Py<PyAny> = value.into();
         return Ok(CustomValue::Decimal(py_decimal_to_decimal(py, &pv)?));
     }
     if value.hasattr("isoformat")? {
-        let pv: PyObject = value.into();
+        let pv: Py<PyAny> = value.into();
         return Ok(CustomValue::Date(py_date_to_naive(py, &pv)?));
     }
     Ok(CustomValue::Str(value.extract()?))
@@ -514,9 +514,9 @@ fn py_to_custom_value(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Custom
 
 /// Inverse of `py_to_custom_value`. Re-emits an upstream `ValueType(value,
 /// dtype)` from `parser.grammar`, mirroring the dtype the grammar assigns.
-fn custom_value_to_py(py: Python<'_>, v: &CustomValue) -> PyResult<PyObject> {
+fn custom_value_to_py(py: Python<'_>, v: &CustomValue) -> PyResult<Py<PyAny>> {
     let value_type = PyModule::import_bound(py, "beancount.parser.grammar")?.getattr("ValueType")?;
-    let (value, dtype): (PyObject, PyObject) = match v {
+    let (value, dtype): (Py<PyAny>, Py<PyAny>) = match v {
         CustomValue::Str(s) => (
             s.clone().into_py(py),
             py.get_type_bound::<pyo3::types::PyString>().into(),
@@ -571,7 +571,7 @@ pub fn py_to_custom(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Custom> 
     })
 }
 
-pub fn custom_to_py(py: Python<'_>, c: &Custom) -> PyResult<PyObject> {
+pub fn custom_to_py(py: Python<'_>, c: &Custom) -> PyResult<Py<PyAny>> {
     let ty = custom_type(py).bind(py);
     let values = PyList::empty_bound(py);
     for v in &c.values {
@@ -612,10 +612,10 @@ pub fn py_to_posting_data(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Po
         if c.is_none() || c.is(&missing) {
             None
         } else if c.hasattr("number_per")? {
-            let cs: PyObject = c.into();
+            let cs: Py<PyAny> = c.into();
             Some(PostingCost::Spec(py_to_costspec(py, &cs)?))
         } else {
-            let co: PyObject = c.into();
+            let co: Py<PyAny> = c.into();
             Some(PostingCost::Cost(py_to_cost(py, &co)?))
         }
     };
@@ -689,7 +689,7 @@ fn data_amount_slot_to_py(
     py: Python<'_>,
     complete: &Option<crate::core::amount::Amount>,
     incomplete: &Option<crate::core::amount::IncompleteAmount>,
-) -> PyResult<PyObject> {
+) -> PyResult<Py<PyAny>> {
     use crate::core::number::Number;
     use crate::core::position::CurrencyOpt;
     match (complete, incomplete) {
@@ -698,12 +698,12 @@ fn data_amount_slot_to_py(
             let missing = py
                 .import_bound("beancount.core.number")?
                 .getattr("MISSING")?;
-            let number: PyObject = match &inc.number {
+            let number: Py<PyAny> = match &inc.number {
                 Some(Number::Real(d)) => decimal_to_py_decimal(py, *d)?,
                 Some(Number::Missing) => missing.clone().into(),
                 None => py.None(),
             };
-            let currency: PyObject = match &inc.currency {
+            let currency: Py<PyAny> = match &inc.currency {
                 CurrencyOpt::Set(s) => s.clone().into_py(py),
                 CurrencyOpt::Missing => missing.clone().into(),
                 CurrencyOpt::None => py.None(),
@@ -718,16 +718,16 @@ fn data_amount_slot_to_py(
     }
 }
 
-pub fn posting_data_to_py(py: Python<'_>, p: &Posting) -> PyResult<PyObject> {
+pub fn posting_data_to_py(py: Python<'_>, p: &Posting) -> PyResult<Py<PyAny>> {
     let module = PyModule::import_bound(py, "beancount.core.data")?;
-    let units: PyObject = data_amount_slot_to_py(py, &p.units, &p.units_incomplete)?;
-    let cost: PyObject = match &p.cost {
+    let units: Py<PyAny> = data_amount_slot_to_py(py, &p.units, &p.units_incomplete)?;
+    let cost: Py<PyAny> = match &p.cost {
         Some(PostingCost::Cost(c)) => cost_to_py(py, c)?,
         Some(PostingCost::Spec(cs)) => costspec_to_py(py, cs)?,
         None => py.None(),
     };
-    let price: PyObject = data_amount_slot_to_py(py, &p.price, &p.price_incomplete)?;
-    let meta: PyObject = match &p.meta {
+    let price: Py<PyAny> = data_amount_slot_to_py(py, &p.price, &p.price_incomplete)?;
+    let meta: Py<PyAny> = match &p.meta {
         Some(m) => meta_to_py(py, m)?,
         None => py.None(),
     };
@@ -783,13 +783,13 @@ pub fn py_to_transaction(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Tra
     })
 }
 
-pub fn transaction_to_py(py: Python<'_>, t: &Transaction) -> PyResult<PyObject> {
+pub fn transaction_to_py(py: Python<'_>, t: &Transaction) -> PyResult<Py<PyAny>> {
     let ty = transaction_type(py).bind(py);
     let postings = PyList::empty_bound(py);
     for p in &t.postings {
         postings.append(posting_data_to_py(py, p)?)?;
     }
-    let payee: PyObject = match &t.payee {
+    let payee: Py<PyAny> = match &t.payee {
         Some(s) => s.clone().into_py(py),
         None => py.None(),
     };
@@ -854,7 +854,7 @@ pub fn py_to_directive(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Direc
     )))
 }
 
-pub fn directive_to_py(py: Python<'_>, d: &Directive) -> PyResult<PyObject> {
+pub fn directive_to_py(py: Python<'_>, d: &Directive) -> PyResult<Py<PyAny>> {
     match d {
         Directive::Open(o) => open_to_py(py, o),
         Directive::Close(c) => close_to_py(py, c),
@@ -878,7 +878,7 @@ pub fn py_to_directive_list(
     obj.iter().map(|item| py_to_directive(py, &item)).collect()
 }
 
-pub fn directive_list_to_py(py: Python<'_>, ds: &[Directive]) -> PyResult<PyObject> {
+pub fn directive_list_to_py(py: Python<'_>, ds: &[Directive]) -> PyResult<Py<PyAny>> {
     let list = PyList::empty_bound(py);
     for d in ds {
         list.append(directive_to_py(py, d)?)?;
@@ -900,7 +900,7 @@ pub fn py_to_account_types(_py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<
     })
 }
 
-pub fn account_types_to_py(py: Python<'_>, a: &AccountTypes) -> PyResult<PyObject> {
+pub fn account_types_to_py(py: Python<'_>, a: &AccountTypes) -> PyResult<Py<PyAny>> {
     let module = PyModule::import_bound(py, "beancount.core.account_types")?;
     let ty = module.getattr("AccountTypes")?;
     Ok(ty
@@ -952,7 +952,7 @@ pub fn py_to_price_map(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Price
 
 /// Inverse of `py_to_price_map`. Builds an upstream `PriceMap` and re-attaches
 /// the `forward_pairs` slot.
-pub fn price_map_to_py(py: Python<'_>, pm: &PriceMap) -> PyResult<PyObject> {
+pub fn price_map_to_py(py: Python<'_>, pm: &PriceMap) -> PyResult<Py<PyAny>> {
     let module = PyModule::import_bound(py, "beancount.core.prices")?;
     let out = module.getattr("PriceMap")?.call0()?;
     for (key, entries) in &pm.map {
@@ -1032,7 +1032,7 @@ pub fn py_to_display_context(_py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResul
 /// Replay a Rust `DisplayContext` snapshot into a fresh Python `DisplayContext`
 /// builder. The replay preserves `quantize()`-observable behavior (Group 2
 /// Task 2.3 snapshot semantics); Python object identity is not preserved.
-pub fn display_context_to_py(py: Python<'_>, dc: &DisplayContext) -> PyResult<PyObject> {
+pub fn display_context_to_py(py: Python<'_>, dc: &DisplayContext) -> PyResult<Py<PyAny>> {
     let module = PyModule::import_bound(py, "beancount.core.display_context")?;
     let out = module.getattr("DisplayContext")?.call0()?;
     if dc.commas {
@@ -1163,7 +1163,7 @@ pub fn py_to_options_map(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Opt
         opts.documents = v.extract()?;
     }
     if let Some(v) = dict.get_item("tolerance_multiplier")? {
-        let pyobj: PyObject = v.clone().into();
+        let pyobj: Py<PyAny> = v.clone().into();
         opts.tolerance_multiplier = py_decimal_to_decimal(py, &pyobj)?;
     }
     if let Some(v) = dict.get_item("infer_tolerance_from_cost")? {
@@ -1174,7 +1174,7 @@ pub fn py_to_options_map(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Opt
         let mut out = std::collections::HashMap::new();
         for (k, val) in map.iter() {
             let currency: String = k.extract()?;
-            let dec: PyObject = val.into();
+            let dec: Py<PyAny> = val.into();
             out.insert(currency, py_decimal_to_decimal(py, &dec)?);
         }
         opts.inferred_tolerance_default = out;
@@ -1239,7 +1239,7 @@ fn real_entry_to_py(
     py: Python<'_>,
     e: &RealEntry,
     entries: &[Directive],
-) -> PyResult<PyObject> {
+) -> PyResult<Py<PyAny>> {
     match e {
         RealEntry::TxnPosting { txn_index, posting } => {
             let txn = match &entries[*txn_index] {
@@ -1322,7 +1322,7 @@ pub fn realaccount_to_py(
     py: Python<'_>,
     ra: &RealAccount,
     entries: &[Directive],
-) -> PyResult<PyObject> {
+) -> PyResult<Py<PyAny>> {
     let module = PyModule::import_bound(py, "beancount.core.realization")?;
     let ty = module.getattr("RealAccount")?;
     let out = ty.call1((ra.account.clone(),))?;
@@ -1367,7 +1367,7 @@ fn py_to_realaccount_inner(
         ra.txn_postings.push(py_to_real_entry(py, &item, entries_out)?);
     }
     let balance_obj = obj.getattr("balance")?;
-    let balance_pyobj: PyObject = balance_obj.clone().into();
+    let balance_pyobj: Py<PyAny> = balance_obj.clone().into();
     ra.balance = py_to_inventory(py, &balance_pyobj)?;
     let items = obj.call_method0("items")?;
     for item in items.iter()? {
@@ -1388,7 +1388,7 @@ fn py_to_realaccount_inner(
 pub fn dump_lines_to_py(
     py: Python<'_>,
     lines: &[(String, String, &RealAccount)],
-) -> PyResult<PyObject> {
+) -> PyResult<Py<PyAny>> {
     let out = PyList::empty_bound(py);
     for (first, cont, ra) in lines {
         out.append((first.clone(), cont.clone(), ra.account.clone()))?;
