@@ -46,7 +46,7 @@ macro_rules! cached_type {
         pub(crate) fn $name(py: Python<'_>) -> &'static Py<PyType> {
             static CELL: OnceCell<Py<PyType>> = OnceCell::new();
             CELL.get_or_init(|| {
-                let m = PyModule::import_bound(py, $module).unwrap();
+                let m = PyModule::import(py, $module).unwrap();
                 let ty: Bound<'_, PyType> = m.getattr($attr).unwrap().downcast_into().unwrap();
                 ty.unbind()
             })
@@ -119,7 +119,7 @@ pub fn py_to_meta(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Meta> {
 /// Rust `HashMap` iteration order; downstream hashing sorts keys, so this is
 /// safe for the round-trip differential.
 pub fn meta_to_py(py: Python<'_>, m: &Meta) -> PyResult<Py<PyAny>> {
-    let dict = PyDict::new_bound(py);
+    let dict = PyDict::new(py);
     for (k, v) in m {
         let pv: Py<PyAny> = match v {
             MetaValue::Str(s) => s.clone().into_py(py),
@@ -136,12 +136,12 @@ pub fn meta_to_py(py: Python<'_>, m: &Meta) -> PyResult<Py<PyAny>> {
                 // `s` is the Python `repr()` captured by `py_to_meta`. Rebuild
                 // the original object via `eval` with `Decimal`/`datetime` in
                 // scope; fall back to the raw string if it isn't eval-able.
-                let globals = PyDict::new_bound(py);
-                let decimal = PyModule::import_bound(py, "decimal")?.getattr("Decimal")?;
+                let globals = PyDict::new(py);
+                let decimal = PyModule::import(py, "decimal")?.getattr("Decimal")?;
                 globals.set_item("Decimal", decimal)?;
-                let datetime_mod = PyModule::import_bound(py, "datetime")?;
+                let datetime_mod = PyModule::import(py, "datetime")?;
                 globals.set_item("datetime", datetime_mod)?;
-                match py.eval_bound(s, Some(&globals), None) {
+                match py.eval(s, Some(&globals), None) {
                     Ok(obj) => obj.unbind(),
                     Err(_) => s.clone().into_py(py),
                 }
@@ -180,9 +180,9 @@ fn py_to_strset(obj: &Bound<'_, PyAny>) -> PyResult<BTreeSet<String>> {
 
 /// Build a Python `frozenset` from a `BTreeSet<String>`.
 fn strset_to_py(py: Python<'_>, set: &BTreeSet<String>) -> PyResult<Py<PyAny>> {
-    let list = PyList::new_bound(py, set.iter());
+    let list = PyList::new(py, set.iter());
     Ok(py
-        .get_type_bound::<pyo3::types::PyFrozenSet>()
+        .get_type::<pyo3::types::PyFrozenSet>()
         .call1((list,))?
         .into())
 }
@@ -481,7 +481,7 @@ pub fn document_to_py(py: Python<'_>, d: &Document) -> PyResult<Py<PyAny>> {
 fn py_to_custom_value(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<CustomValue> {
     let value = obj.getattr("value")?;
     let dtype = obj.getattr("dtype")?;
-    let account_type = PyModule::import_bound(py, "beancount.core.account")?.getattr("TYPE")?;
+    let account_type = PyModule::import(py, "beancount.core.account")?.getattr("TYPE")?;
     if dtype.eq(&account_type)? {
         return Ok(CustomValue::Account(value.extract()?));
     }
@@ -515,43 +515,43 @@ fn py_to_custom_value(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Custom
 /// Inverse of `py_to_custom_value`. Re-emits an upstream `ValueType(value,
 /// dtype)` from `parser.grammar`, mirroring the dtype the grammar assigns.
 fn custom_value_to_py(py: Python<'_>, v: &CustomValue) -> PyResult<Py<PyAny>> {
-    let value_type = PyModule::import_bound(py, "beancount.parser.grammar")?.getattr("ValueType")?;
+    let value_type = PyModule::import(py, "beancount.parser.grammar")?.getattr("ValueType")?;
     let (value, dtype): (Py<PyAny>, Py<PyAny>) = match v {
         CustomValue::Str(s) => (
             s.clone().into_py(py),
-            py.get_type_bound::<pyo3::types::PyString>().into(),
+            py.get_type::<pyo3::types::PyString>().into(),
         ),
         CustomValue::Decimal(d) => (
             decimal_to_py_decimal(py, *d)?,
-            PyModule::import_bound(py, "decimal")?
+            PyModule::import(py, "decimal")?
                 .getattr("Decimal")?
                 .into(),
         ),
         CustomValue::Date(nd) => (
             naive_to_py_date(py, *nd)?,
-            PyModule::import_bound(py, "datetime")?
+            PyModule::import(py, "datetime")?
                 .getattr("date")?
                 .into(),
         ),
         CustomValue::Account(a) => (
             a.clone().into_py(py),
-            PyModule::import_bound(py, "beancount.core.account")?
+            PyModule::import(py, "beancount.core.account")?
                 .getattr("TYPE")?
                 .into(),
         ),
         CustomValue::Currency(c) => (
             c.clone().into_py(py),
-            py.get_type_bound::<pyo3::types::PyString>().into(),
+            py.get_type::<pyo3::types::PyString>().into(),
         ),
         CustomValue::Amount(a) => (
             amount_to_py(py, a)?,
-            PyModule::import_bound(py, "beancount.core.amount")?
+            PyModule::import(py, "beancount.core.amount")?
                 .getattr("Amount")?
                 .into(),
         ),
         CustomValue::Bool(b) => (
             b.into_py(py),
-            py.get_type_bound::<pyo3::types::PyBool>().into(),
+            py.get_type::<pyo3::types::PyBool>().into(),
         ),
     };
     Ok(value_type.call1((value, dtype))?.into())
@@ -573,7 +573,7 @@ pub fn py_to_custom(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Custom> 
 
 pub fn custom_to_py(py: Python<'_>, c: &Custom) -> PyResult<Py<PyAny>> {
     let ty = custom_type(py).bind(py);
-    let values = PyList::empty_bound(py);
+    let values = PyList::empty(py);
     for v in &c.values {
         values.append(custom_value_to_py(py, v)?)?;
     }
@@ -598,7 +598,7 @@ pub fn py_to_posting_data(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Po
     // (e.g. a posting with no amount has `units is MISSING`). The M3 data-layer
     // `Posting` has no MISSING representation, so collapse `MISSING` to `None`;
     // `posting_data_to_py` re-materializes `None` as `MISSING` for booking.
-    let missing = PyModule::import_bound(py, "beancount.core.number")?.getattr("MISSING")?;
+    let missing = PyModule::import(py, "beancount.core.number")?.getattr("MISSING")?;
     // `units`/`price` are each one of: `None`, the `MISSING` sentinel (no
     // amount given), a complete `Amount`, or an `Amount` whose
     // `number`/`currency` is itself `MISSING` (incomplete, awaiting booking).
@@ -696,7 +696,7 @@ fn data_amount_slot_to_py(
         (Some(a), _) => amount_to_py(py, a),
         (None, Some(inc)) => {
             let missing = py
-                .import_bound("beancount.core.number")?
+                .import("beancount.core.number")?
                 .getattr("MISSING")?;
             let number: Py<PyAny> = match &inc.number {
                 Some(Number::Real(d)) => decimal_to_py_decimal(py, *d)?,
@@ -708,7 +708,7 @@ fn data_amount_slot_to_py(
                 CurrencyOpt::Missing => missing.clone().into(),
                 CurrencyOpt::None => py.None(),
             };
-            let amount_mod = py.import_bound("beancount.core.amount")?;
+            let amount_mod = py.import("beancount.core.amount")?;
             Ok(amount_mod
                 .getattr("Amount")?
                 .call1((number, currency))?
@@ -719,7 +719,7 @@ fn data_amount_slot_to_py(
 }
 
 pub fn posting_data_to_py(py: Python<'_>, p: &Posting) -> PyResult<Py<PyAny>> {
-    let module = PyModule::import_bound(py, "beancount.core.data")?;
+    let module = PyModule::import(py, "beancount.core.data")?;
     let units: Py<PyAny> = data_amount_slot_to_py(py, &p.units, &p.units_incomplete)?;
     let cost: Py<PyAny> = match &p.cost {
         Some(PostingCost::Cost(c)) => cost_to_py(py, c)?,
@@ -785,7 +785,7 @@ pub fn py_to_transaction(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Tra
 
 pub fn transaction_to_py(py: Python<'_>, t: &Transaction) -> PyResult<Py<PyAny>> {
     let ty = transaction_type(py).bind(py);
-    let postings = PyList::empty_bound(py);
+    let postings = PyList::empty(py);
     for p in &t.postings {
         postings.append(posting_data_to_py(py, p)?)?;
     }
@@ -879,7 +879,7 @@ pub fn py_to_directive_list(
 }
 
 pub fn directive_list_to_py(py: Python<'_>, ds: &[Directive]) -> PyResult<Py<PyAny>> {
-    let list = PyList::empty_bound(py);
+    let list = PyList::empty(py);
     for d in ds {
         list.append(directive_to_py(py, d)?)?;
     }
@@ -901,7 +901,7 @@ pub fn py_to_account_types(_py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<
 }
 
 pub fn account_types_to_py(py: Python<'_>, a: &AccountTypes) -> PyResult<Py<PyAny>> {
-    let module = PyModule::import_bound(py, "beancount.core.account_types")?;
+    let module = PyModule::import(py, "beancount.core.account_types")?;
     let ty = module.getattr("AccountTypes")?;
     Ok(ty
         .call1((
@@ -953,17 +953,17 @@ pub fn py_to_price_map(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Price
 /// Inverse of `py_to_price_map`. Builds an upstream `PriceMap` and re-attaches
 /// the `forward_pairs` slot.
 pub fn price_map_to_py(py: Python<'_>, pm: &PriceMap) -> PyResult<Py<PyAny>> {
-    let module = PyModule::import_bound(py, "beancount.core.prices")?;
+    let module = PyModule::import(py, "beancount.core.prices")?;
     let out = module.getattr("PriceMap")?.call0()?;
     for (key, entries) in &pm.map {
-        let entries_list = PyList::empty_bound(py);
+        let entries_list = PyList::empty(py);
         for (date, num) in entries {
             let tup = (naive_to_py_date(py, *date)?, decimal_to_py_decimal(py, *num)?);
             entries_list.append(tup)?;
         }
         out.set_item((key.0.clone(), key.1.clone()), entries_list)?;
     }
-    let fp = PyList::empty_bound(py);
+    let fp = PyList::empty(py);
     for p in &pm.forward_pairs {
         fp.append((p.0.clone(), p.1.clone()))?;
     }
@@ -1033,12 +1033,12 @@ pub fn py_to_display_context(_py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResul
 /// builder. The replay preserves `quantize()`-observable behavior (Group 2
 /// Task 2.3 snapshot semantics); Python object identity is not preserved.
 pub fn display_context_to_py(py: Python<'_>, dc: &DisplayContext) -> PyResult<Py<PyAny>> {
-    let module = PyModule::import_bound(py, "beancount.core.display_context")?;
+    let module = PyModule::import(py, "beancount.core.display_context")?;
     let out = module.getattr("DisplayContext")?.call0()?;
     if dc.commas {
         out.call_method1("set_commas", (true,))?;
     }
-    let decimal_cls = PyModule::import_bound(py, "decimal")?.getattr("Decimal")?;
+    let decimal_cls = PyModule::import(py, "decimal")?.getattr("Decimal")?;
     for (cur, ctx) in &dc.ccontexts {
         if cur == DEFAULT_KEY {
             continue;
@@ -1133,7 +1133,7 @@ pub fn py_to_options_map(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Opt
     // `bean-check --auto` fills it at runtime. Read it here so the Rust
     // `run_transformations` can splice it into the plugin pipeline.
     {
-        let loader_mod = py.import_bound("beancount.loader")?;
+        let loader_mod = py.import("beancount.loader")?;
         if let Ok(auto) = loader_mod.getattr("PLUGINS_AUTO") {
             let mut plugins_auto: Vec<(String, Option<String>)> = Vec::new();
             for item in auto.iter()? {
@@ -1251,7 +1251,7 @@ fn real_entry_to_py(
                 }
             };
             let posting_py = posting_data_to_py(py, posting)?;
-            let module = PyModule::import_bound(py, "beancount.core.data")?;
+            let module = PyModule::import(py, "beancount.core.data")?;
             Ok(module
                 .getattr("TxnPosting")?
                 .call1((txn, posting_py))?
@@ -1323,10 +1323,10 @@ pub fn realaccount_to_py(
     ra: &RealAccount,
     entries: &[Directive],
 ) -> PyResult<Py<PyAny>> {
-    let module = PyModule::import_bound(py, "beancount.core.realization")?;
+    let module = PyModule::import(py, "beancount.core.realization")?;
     let ty = module.getattr("RealAccount")?;
     let out = ty.call1((ra.account.clone(),))?;
-    let txn_postings = PyList::empty_bound(py);
+    let txn_postings = PyList::empty(py);
     for e in &ra.txn_postings {
         txn_postings.append(real_entry_to_py(py, e, entries)?)?;
     }
@@ -1389,7 +1389,7 @@ pub fn dump_lines_to_py(
     py: Python<'_>,
     lines: &[(String, String, &RealAccount)],
 ) -> PyResult<Py<PyAny>> {
-    let out = PyList::empty_bound(py);
+    let out = PyList::empty(py);
     for (first, cont, ra) in lines {
         out.append((first.clone(), cont.clone(), ra.account.clone()))?;
     }

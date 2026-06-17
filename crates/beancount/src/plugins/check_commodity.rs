@@ -92,9 +92,9 @@ pub fn get_commodity_map_ex(
 
 fn parse_config(config_str: &str) -> Result<HashMap<String, String>, ()> {
     Python::with_gil(|py| {
-        let globals = PyDict::new_bound(py);
+        let globals = PyDict::new(py);
         let result = py
-            .eval_bound(config_str, Some(&globals), None)
+            .eval(config_str, Some(&globals), None)
             .map_err(|_| ())?;
         let dict: &Bound<'_, PyDict> = result.downcast().map_err(|_| ())?;
         let mut out = HashMap::new();

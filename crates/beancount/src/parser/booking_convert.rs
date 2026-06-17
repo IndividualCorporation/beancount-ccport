@@ -61,7 +61,7 @@ pub fn py_decimal_to_decimal(py: Python<'_>, obj: &Py<PyAny>) -> PyResult<Decima
 /// Inverse of `py_decimal_to_decimal`. Returns a Python `decimal.Decimal`.
 pub fn decimal_to_py_decimal(py: Python<'_>, d: Decimal) -> PyResult<Py<PyAny>> {
     let s = d.to_string();
-    let module = py.import_bound("decimal")?;
+    let module = py.import("decimal")?;
     Ok(module.getattr("Decimal")?.call1((s,))?.into())
 }
 
@@ -72,7 +72,7 @@ pub fn decimal_to_py_decimal(py: Python<'_>, d: Decimal) -> PyResult<Py<PyAny>> 
 /// Convert a Python value that may be MISSING or a Decimal into a Rust Number.
 pub fn py_to_number(py: Python<'_>, obj: &Py<PyAny>) -> PyResult<Number> {
     let missing = py
-        .import_bound("beancount.core.number")?
+        .import("beancount.core.number")?
         .getattr("MISSING")?;
     if obj.bind(py).is(&missing) {
         return Ok(Number::Missing);
@@ -83,7 +83,7 @@ pub fn py_to_number(py: Python<'_>, obj: &Py<PyAny>) -> PyResult<Number> {
 pub fn number_to_py(py: Python<'_>, n: Number) -> PyResult<Py<PyAny>> {
     match n {
         Number::Missing => Ok(py
-            .import_bound("beancount.core.number")?
+            .import("beancount.core.number")?
             .getattr("MISSING")?
             .into()),
         Number::Real(d) => decimal_to_py_decimal(py, d),
@@ -103,7 +103,7 @@ pub fn py_date_to_naive(py: Python<'_>, obj: &Py<PyAny>) -> PyResult<NaiveDate> 
 }
 
 pub fn naive_to_py_date(py: Python<'_>, nd: NaiveDate) -> PyResult<Py<PyAny>> {
-    let datetime = py.import_bound("datetime")?;
+    let datetime = py.import("datetime")?;
     Ok(datetime
         .getattr("date")?
         .call1((nd.year(), nd.month() as i32, nd.day() as i32))?
@@ -123,7 +123,7 @@ pub fn py_to_amount(py: Python<'_>, obj: &Py<PyAny>) -> PyResult<Amount> {
 
 pub fn amount_to_py(py: Python<'_>, a: &Amount) -> PyResult<Py<PyAny>> {
     let number = decimal_to_py_decimal(py, a.number)?;
-    let module = py.import_bound("beancount.core.amount")?;
+    let module = py.import("beancount.core.amount")?;
     Ok(module
         .getattr("Amount")?
         .call1((number, a.currency.clone()))?
@@ -154,7 +154,7 @@ pub fn cost_to_py(py: Python<'_>, c: &Cost) -> PyResult<Py<PyAny>> {
         Some(s) => s.clone().into_py(py),
         None => py.None(),
     };
-    let module = py.import_bound("beancount.core.position")?;
+    let module = py.import("beancount.core.position")?;
     Ok(module
         .getattr("Cost")?
         .call1((n, c.currency.clone(), date, label))?
@@ -192,7 +192,7 @@ pub use crate::core::position::{CurrencyOpt, RsCostSpec};
 
 pub fn py_to_costspec(py: Python<'_>, obj: &Py<PyAny>) -> PyResult<RsCostSpec> {
     let missing = py
-        .import_bound("beancount.core.number")?
+        .import("beancount.core.number")?
         .getattr("MISSING")?;
     let number_per = py_optional_number(py, &obj.getattr(py, "number_per")?)?;
     let number_total = py_optional_number(py, &obj.getattr(py, "number_total")?)?;
@@ -239,7 +239,7 @@ pub fn costspec_to_py(py: Python<'_>, cs: &RsCostSpec) -> PyResult<Py<PyAny>> {
         CurrencyOpt::Set(s) => s.clone().into_py(py),
         CurrencyOpt::None => py.None(),
         CurrencyOpt::Missing => py
-            .import_bound("beancount.core.number")?
+            .import("beancount.core.number")?
             .getattr("MISSING")?
             .into(),
     };
@@ -255,7 +255,7 @@ pub fn costspec_to_py(py: Python<'_>, cs: &RsCostSpec) -> PyResult<Py<PyAny>> {
         Some(b) => b.into_py(py),
         None => py.None(),
     };
-    let module = py.import_bound("beancount.core.position")?;
+    let module = py.import("beancount.core.position")?;
     Ok(module
         .getattr("CostSpec")?
         .call1((number_per, number_total, currency, date, label, merge))?
@@ -305,7 +305,7 @@ pub fn position_to_py(py: Python<'_>, p: &Position) -> PyResult<Py<PyAny>> {
         Some(c) => cost_to_py(py, c)?,
         None => py.None(),
     };
-    let module = py.import_bound("beancount.core.position")?;
+    let module = py.import("beancount.core.position")?;
     Ok(module.getattr("Position")?.call1((units, cost))?.into())
 }
 
@@ -320,7 +320,7 @@ pub fn py_to_booking(py: Python<'_>, obj: &Py<PyAny>) -> PyResult<Booking> {
 }
 
 pub fn booking_to_py(py: Python<'_>, b: Booking) -> PyResult<Py<PyAny>> {
-    let module = py.import_bound("beancount.core.data")?;
+    let module = py.import("beancount.core.data")?;
     Ok(module.getattr("Booking")?.call1((b.as_str(),))?.into())
 }
 
@@ -375,7 +375,7 @@ pub fn posting_to_py(py: Python<'_>, p: &RsPosting) -> PyResult<Py<PyAny>> {
         Some(a) => amount_to_py(py, a)?,
         None => py.None(),
     };
-    let module = py.import_bound("beancount.core.data")?;
+    let module = py.import("beancount.core.data")?;
     Ok(module
         .getattr("Posting")?
         .call1((
@@ -407,7 +407,7 @@ pub fn py_to_inventory(py: Python<'_>, obj: &Py<PyAny>) -> PyResult<Inventory> {
 }
 
 pub fn inventory_to_py(py: Python<'_>, inv: &Inventory) -> PyResult<Py<PyAny>> {
-    let module = py.import_bound("beancount.core.inventory")?;
+    let module = py.import("beancount.core.inventory")?;
     let out = module.getattr("Inventory")?.call0()?;
     for pos in inv.iter() {
         let py_pos = position_to_py(py, pos)?;
@@ -489,7 +489,7 @@ pub fn py_to_booking_amount(py: Python<'_>, obj: &Py<PyAny>) -> PyResult<Booking
     let number_obj = obj.getattr(py, "number")?;
     let currency_obj = obj.getattr(py, "currency")?;
     let missing = py
-        .import_bound("beancount.core.number")?
+        .import("beancount.core.number")?
         .getattr("MISSING")?;
     let num_is_missing = number_obj.bind(py).is(&missing);
     let cur_is_missing = currency_obj.bind(py).is(&missing);
@@ -513,7 +513,7 @@ pub fn py_to_booking_amount(py: Python<'_>, obj: &Py<PyAny>) -> PyResult<Booking
 /// currency)` where MISSING fields are re-materialized via the sentinel.
 pub fn booking_amount_to_py(py: Python<'_>, a: &BookingAmount) -> PyResult<Py<PyAny>> {
     let missing = py
-        .import_bound("beancount.core.number")?
+        .import("beancount.core.number")?
         .getattr("MISSING")?;
     let (number, currency): (Py<PyAny>, Py<PyAny>) = match a {
         BookingAmount::AllMissing => (missing.clone().into(), missing.into()),
@@ -529,7 +529,7 @@ pub fn booking_amount_to_py(py: Python<'_>, a: &BookingAmount) -> PyResult<Py<Py
             (n, c)
         }
     };
-    let module = py.import_bound("beancount.core.amount")?;
+    let module = py.import("beancount.core.amount")?;
     Ok(module.getattr("Amount")?.call1((number, currency))?.into())
 }
 
@@ -541,7 +541,7 @@ fn py_to_booking_cost(py: Python<'_>, obj: &Py<PyAny>) -> PyResult<Option<Bookin
         return Ok(None);
     }
     let missing = py
-        .import_bound("beancount.core.number")?
+        .import("beancount.core.number")?
         .getattr("MISSING")?;
     if obj.bind(py).is(&missing) {
         return Ok(Some(BookingCost::Missing));
@@ -571,7 +571,7 @@ fn py_to_booking_cost(py: Python<'_>, obj: &Py<PyAny>) -> PyResult<Option<Bookin
 fn booking_cost_to_py(py: Python<'_>, c: &BookingCost) -> PyResult<Py<PyAny>> {
     match c {
         BookingCost::Missing => Ok(py
-            .import_bound("beancount.core.number")?
+            .import("beancount.core.number")?
             .getattr("MISSING")?
             .into()),
         BookingCost::Cost(cost) => cost_to_py(py, cost),
@@ -602,7 +602,7 @@ pub fn py_to_booking_posting(
     obj: &Py<PyAny>,
 ) -> PyResult<(BookingPosting, Py<PyAny>, Py<PyAny>, Py<PyAny>)> {
     let missing = py
-        .import_bound("beancount.core.number")?
+        .import("beancount.core.number")?
         .getattr("MISSING")?;
     let account_obj = obj.getattr(py, "account")?;
     let account: String = account_obj.extract(py)?;
@@ -672,7 +672,7 @@ pub fn booking_posting_to_py(
         Some(m) => m.clone_ref(py),
         None => py.None(),
     };
-    let module = py.import_bound("beancount.core.data")?;
+    let module = py.import("beancount.core.data")?;
     Ok(module
         .getattr("Posting")?
         .call1((account, units, cost, price, flag, meta))?
@@ -692,7 +692,7 @@ pub fn py_list_to_entries(
     entries: &Py<PyAny>,
     options_map: &Py<PyAny>,
 ) -> PyResult<Vec<RsEntry>> {
-    let interpolate_mod = py.import_bound("beancount.core.interpolate")?;
+    let interpolate_mod = py.import("beancount.core.interpolate")?;
     let infer_tolerances = interpolate_mod.getattr("infer_tolerances")?;
     let bound = entries.bind(py);
     let mut out = Vec::with_capacity(bound.len().unwrap_or(0));
@@ -742,7 +742,7 @@ pub fn py_list_to_entries(
             // posting had `units.currency is MISSING`); we skip such keys
             // when copying to the HashMap.
             let call_infer = |mode: &str| -> PyResult<Py<PyAny>> {
-                let kw = PyDict::new_bound(py);
+                let kw = PyDict::new(py);
                 kw.set_item("mode", mode)?;
                 let tol_py = infer_tolerances
                     .call((postings_obj.clone(), options_map.bind(py).clone()), Some(&kw))?;
@@ -820,7 +820,7 @@ pub fn entries_to_py_list(
     for b in booked_per_txn {
         booked_by_lineno.insert((b.meta.lineno, b.date), b);
     }
-    let out = PyList::empty_bound(py);
+    let out = PyList::empty(py);
     for e in entries {
         match e {
             RsEntry::PassThrough(o) => {
@@ -834,7 +834,7 @@ pub fn entries_to_py_list(
                     // error). Skip it from the output stream.
                     None => continue,
                 };
-                let py_postings = PyList::empty_bound(py);
+                let py_postings = PyList::empty(py);
                 for bp in booked.postings.iter() {
                     let src_idx = bp
                         .meta
@@ -862,14 +862,14 @@ pub fn entries_to_py_list(
                             Some(m) => {
                                 let bm = m.bind(py);
                                 if bm.is_none() {
-                                    let d = PyDict::new_bound(py);
+                                    let d = PyDict::new(py);
                                     d.into_py(py)
                                 } else {
                                     let copied = bm.call_method0("copy")?;
                                     copied.into_py(py)
                                 }
                             }
-                            None => PyDict::new_bound(py).into_py(py),
+                            None => PyDict::new(py).into_py(py),
                         };
                         new_meta
                             .bind(py)
@@ -893,7 +893,7 @@ pub fn entries_to_py_list(
                 // upstream's `booking_full.book` populates.
                 let original_meta = rs_txn.py_obj.bind(py).getattr("meta")?;
                 let new_meta: Bound<'_, PyAny> = if original_meta.is_none() {
-                    PyDict::new_bound(py).into_any()
+                    PyDict::new(py).into_any()
                 } else {
                     original_meta.call_method0("copy")?
                 };
@@ -903,8 +903,8 @@ pub fn entries_to_py_list(
                 new_meta.set_item("__tolerances__", rs_txn.tolerances_max_py.bind(py))?;
                 let replaced = rs_txn
                     .py_obj
-                    .call_method_bound(py, "_replace", (), Some(&{
-                        let kw = PyDict::new_bound(py);
+                    .call_method(py, "_replace", (), Some(&{
+                        let kw = PyDict::new(py);
                         kw.set_item("postings", py_postings)?;
                         kw.set_item("meta", new_meta)?;
                         kw
@@ -1030,10 +1030,10 @@ pub fn errors_to_py(
             }
         }
     }
-    let out = PyList::empty_bound(py);
-    let booking_mod = py.import_bound("beancount.parser.booking")?;
-    let booking_full_mod = py.import_bound("beancount.parser.booking_full")?;
-    let booking_method_mod = py.import_bound("beancount.parser.booking_method")?;
+    let out = PyList::empty(py);
+    let booking_mod = py.import("beancount.parser.booking")?;
+    let booking_full_mod = py.import("beancount.parser.booking_full")?;
+    let booking_method_mod = py.import("beancount.parser.booking_method")?;
     for e in errors {
         let (ctor, source, msg): (Bound<'_, PyAny>, &Meta, &str) = match e {
             AnyBookingError::Categorization(c) => (
@@ -1075,7 +1075,7 @@ pub fn errors_to_py(
 }
 
 fn meta_to_py_dict(py: Python<'_>, m: &Meta) -> PyResult<Py<PyAny>> {
-    let dict = PyDict::new_bound(py);
+    let dict = PyDict::new(py);
     if let Some(f) = &m.filename {
         dict.set_item("filename", f.clone())?;
     } else {

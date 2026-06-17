@@ -192,7 +192,7 @@ impl Parser {
         let builder_pyobj = this.builder.clone_ref(py);
         drop(this);
 
-        let tuples_list = PyList::empty_bound(py);
+        let tuples_list = PyList::empty(py);
         let s = match read_to_string_or_lexer_error(py, &file, &builder_pyobj, &fname, lineno) {
             Some(s) => s,
             None => {
@@ -216,18 +216,18 @@ impl Parser {
                 .call_method1("build_lexer_error", (fname.as_str(), *ln, msg.as_str()));
         }
 
-        let decimal_mod = py.import_bound("decimal")?;
+        let decimal_mod = py.import("decimal")?;
         let decimal_type = decimal_mod.getattr("Decimal")?;
-        let datetime_mod = py.import_bound("datetime")?;
+        let datetime_mod = py.import("datetime")?;
         let date_type = datetime_mod.getattr("date")?;
 
         for t in tuples {
-            let name = PyString::new_bound(py, t.name).into_any();
+            let name = PyString::new(py, t.name).into_any();
             let ln = t.lineno;
-            let raw = PyBytes::new_bound(py, &t.raw).into_any();
+            let raw = PyBytes::new(py, &t.raw).into_any();
             let value: Bound<'py, PyAny> = match t.value {
                 LexValue::None => py.None().into_bound(py),
-                LexValue::String(s) => PyString::new_bound(py, &s).into_any(),
+                LexValue::String(s) => PyString::new(py, &s).into_any(),
                 LexValue::Number(d) => decimal_type.call1((d.to_string(),))?,
                 LexValue::Date(d) => {
                     date_type.call1((
@@ -237,7 +237,7 @@ impl Parser {
                     ))?
                 }
             };
-            let tup = PyTuple::new_bound(py, [name, ln.into_py(py).into_bound(py), raw, value]);
+            let tup = PyTuple::new(py, [name, ln.into_py(py).into_bound(py), raw, value]);
             tuples_list.append(tup)?;
         }
         Py::new(
@@ -660,10 +660,10 @@ fn resolve_error_class<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     match error_kind {
         Some(qualified) => match qualified.rsplit_once('.') {
-            Some((module, class)) => Ok(py.import_bound(module)?.getattr(class)?),
-            None => Ok(py.import_bound("beancount.loader")?.getattr("LoadError")?),
+            Some((module, class)) => Ok(py.import(module)?.getattr(class)?),
+            None => Ok(py.import("beancount.loader")?.getattr("LoadError")?),
         },
-        None => Ok(py.import_bound("beancount.loader")?.getattr("LoadError")?),
+        None => Ok(py.import("beancount.loader")?.getattr("LoadError")?),
     }
 }
 
@@ -779,8 +779,8 @@ fn _load(
     // `parse_fn`: call *up* into the Python parser, convert the result.
     // Mirrors upstream `_parse_recursive`: an encrypted include (`.asc`/`.gpg`)
     // is decrypted via `encryption.read_encrypted_file` and parsed as a string.
-    let parser_mod = py.import_bound("beancount.parser.parser")?;
-    let encryption_mod = py.import_bound("beancount.utils.encryption")?;
+    let parser_mod = py.import("beancount.parser.parser")?;
+    let encryption_mod = py.import("beancount.utils.encryption")?;
     let parse_fn = |source: &str, is_file: bool| -> loader::ParseResult {
         // If the file is encrypted, read+decrypt it and parse as a string,
         // passing the original filename so directive `meta["filename"]` still
@@ -804,7 +804,7 @@ fn _load(
         };
         let source = source_owned.as_str();
         let result = if is_file {
-            let kwargs = pyo3::types::PyDict::new_bound(py);
+            let kwargs = pyo3::types::PyDict::new(py);
             if let Some(enc) = &encoding_str {
                 let _ = kwargs.set_item("encoding", enc);
             }
@@ -866,7 +866,7 @@ fn _load(
     // `book_fn`: round-trip the directive stream to Python, call
     // `beancount.parser.booking.book` (monkey-patched to Rust's booker by the
     // M2 bootstrap), convert the result back.
-    let booking_mod = py.import_bound("beancount.parser.booking")?;
+    let booking_mod = py.import("beancount.parser.booking")?;
     let book_fn = |entries: Vec<Directive>,
                    options: &OptionsMap|
      -> (Vec<Directive>, Vec<LoadError>) {
@@ -901,7 +901,7 @@ fn _load(
 
     // `user_plugin_fn`: import the plugin module and run its `__plugins__`
     // functions in Python, round-tripping the directive stream.
-    let importlib = py.import_bound("importlib")?;
+    let importlib = py.import("importlib")?;
     let user_plugin_fn = |plugin_name: &str,
                           plugin_config: Option<&str>,
                           entries: Vec<Directive>,
@@ -916,7 +916,7 @@ fn _load(
             // and dispatch to the new name. `loader.RENAMED_MODULES` is read at
             // runtime (the Python dict, which tests patch).
             let renamed: Option<String> = {
-                let loader_mod = py.import_bound("beancount.loader")?;
+                let loader_mod = py.import("beancount.loader")?;
                 let map = loader_mod.getattr("RENAMED_MODULES")?;
                 map.get_item(plugin_name)
                     .ok()
@@ -925,7 +925,7 @@ fn _load(
             };
             let plugin_name: &str = match &renamed {
                 Some(new_name) => {
-                    let warnings = py.import_bound("warnings")?;
+                    let warnings = py.import("warnings")?;
                     warnings.call_method1(
                         "warn",
                         (format!(
@@ -1010,7 +1010,7 @@ fn _load(
             if options.pythonpath.is_empty() {
                 return Ok(None);
             }
-            let sys = py.import_bound("sys")?;
+            let sys = py.import("sys")?;
             let path = sys.getattr("path")?;
             let path_list = path.downcast::<PyList>()?;
             let saved = path_list.call_method0("copy")?;
@@ -1024,7 +1024,7 @@ fn _load(
             loader::run_transformations(entries, parse_errors, options, &user_plugin_fn);
         if let Some(saved) = saved_path {
             let _ = (|| -> PyResult<()> {
-                let sys = py.import_bound("sys")?;
+                let sys = py.import("sys")?;
                 sys.setattr("path", saved.bind(py))?;
                 Ok(())
             })();
@@ -1042,7 +1042,7 @@ fn _load(
     // stream (the Python directives flow through unchanged). The Rust loader
     // re-materializes a fresh directive list, so re-link each error's `entry`
     // to the structurally-equal object already in `py_entries` by index.
-    let py_errors = PyList::empty_bound(py);
+    let py_errors = PyList::empty(py);
     let py_entries_bound = py_entries.bind(py).downcast::<PyList>()?;
     for err in &errors {
         let entry_obj: Option<Py<PyAny>> = match &err.entry {
@@ -1066,7 +1066,7 @@ fn _load(
             dict.unbind().into()
         }
         None => {
-            let dict = pyo3::types::PyDict::new_bound(py);
+            let dict = pyo3::types::PyDict::new(py);
             cc::write_options_map_to_py(py, &dict, &options_map)?;
             dict.unbind().into()
         }
@@ -1147,9 +1147,9 @@ fn _realize_dump(py: Python<'_>, root: Py<PyAny>) -> PyResult<Py<PyAny>> {
 #[pyfunction]
 fn check_parser_source_files(py: Python<'_>) -> PyResult<(String, Py<PyAny>)> {
     let info = beancount::parser::hashsrc::check_parser_source_files();
-    let dict = PyDict::new_bound(py);
+    let dict = PyDict::new(py);
     for (name, bytes) in info.sources {
-        dict.set_item(name, PyBytes::new_bound(py, &bytes))?;
+        dict.set_item(name, PyBytes::new(py, &bytes))?;
     }
     Ok((info.combined_md5_hex, dict.unbind().into()))
 }

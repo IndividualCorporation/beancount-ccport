@@ -56,11 +56,11 @@ pub struct PyBuilder<'py> {
 
 impl<'py> PyBuilder<'py> {
     pub fn new(py: Python<'py>, builder: Bound<'py, PyAny>) -> PyResult<Self> {
-        let decimal_mod = py.import_bound("decimal")?;
+        let decimal_mod = py.import("decimal")?;
         let decimal_type = decimal_mod.getattr("Decimal")?;
-        let datetime_mod = py.import_bound("datetime")?;
+        let datetime_mod = py.import("datetime")?;
         let date_type = datetime_mod.getattr("date")?;
-        let number_mod = py.import_bound("beancount.core.number")?;
+        let number_mod = py.import("beancount.core.number")?;
         let missing_obj = number_mod.getattr("MISSING")?;
         Ok(Self {
             py,
@@ -97,12 +97,12 @@ impl<'py> PyBuilder<'py> {
             Ok(v) => v.unbind(),
             Err(e) => {
                 let estr = e
-                    .value_bound(self.py)
+                    .value(self.py)
                     .str()
                     .map(|s| s.to_string())
                     .unwrap_or_default();
                 let cls = e
-                    .get_type_bound(self.py)
+                    .get_type(self.py)
                     .name()
                     .map(|s| s.to_string())
                     .unwrap_or_default();
@@ -147,22 +147,22 @@ impl<'py> BuilderTrait for PyBuilder<'py> {
         self.decimal_from(n)
     }
     fn value_from_string(&mut self, s: &str) -> Py<PyAny> {
-        PyString::new_bound(self.py, s).into_any().unbind()
+        PyString::new(self.py, s).into_any().unbind()
     }
     fn value_from_currency(&mut self, c: &str) -> Py<PyAny> {
-        PyString::new_bound(self.py, c).into_any().unbind()
+        PyString::new(self.py, c).into_any().unbind()
     }
     fn value_from_account_str(&mut self, a: &str) -> Py<PyAny> {
-        PyString::new_bound(self.py, a).into_any().unbind()
+        PyString::new(self.py, a).into_any().unbind()
     }
     fn value_from_tag(&mut self, t: &str) -> Py<PyAny> {
-        PyString::new_bound(self.py, t).into_any().unbind()
+        PyString::new(self.py, t).into_any().unbind()
     }
     fn value_from_link(&mut self, l: &str) -> Py<PyAny> {
-        PyString::new_bound(self.py, l).into_any().unbind()
+        PyString::new(self.py, l).into_any().unbind()
     }
     fn value_from_key(&mut self, k: &str) -> Py<PyAny> {
-        PyString::new_bound(self.py, k).into_any().unbind()
+        PyString::new(self.py, k).into_any().unbind()
     }
     fn value_from_bool(&mut self, b: bool) -> Py<PyAny> {
         b.into_py(self.py)
